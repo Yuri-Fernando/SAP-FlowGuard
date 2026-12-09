@@ -1,10 +1,15 @@
-# 🛡️ SAP FlowGuard
+# 🛡️ SAP FlowGuard — torre de controle de exceções FI/SD/MM para SAP S/4HANA, da leitura OData ao writeback fail-closed
 
 ### Python · FastAPI · SQLAlchemy · PostgreSQL · Redis · n8n · OData V2/V4 · Docker · pytest · Ruff
 
+[![ci](https://github.com/Yuri-Fernando/SAP-FlowGuard/actions/workflows/ci.yml/badge.svg)](https://github.com/Yuri-Fernando/SAP-FlowGuard/actions/workflows/ci.yml)
+![testes](https://img.shields.io/badge/testes%20unit%C3%A1rios-7-0a8a0a)
+![regras](https://img.shields.io/badge/regras%20determin%C3%ADsticas-11-2a78d6)
+![versão](https://img.shields.io/badge/vers%C3%A3o-v0.1.0-4a5563) ![license](https://img.shields.io/badge/license-MIT-4a5563)
+
 ## Status
 
-🟡 **Fundação funcional implementada e testada** nos modos `mock`, `sandbox` e `hybrid` — 7 testes
+🟡 **Em desenvolvimento — fundação funcional implementada e testada** nos modos `mock`, `sandbox` e `hybrid` — 7 testes
 unitários (regras determinísticas, segurança de escrita *fail-closed*, degradação graciosa do
 monitor de n8n sem API key, integridade do notebook end-to-end), CI com lint, testes e build Docker
 em todo push/PR. O modo `live` é um ponto de extensão **deliberadamente não implementado**: a
@@ -16,6 +21,8 @@ por padrão; eles nunca foram executados contra uma instância n8n real, apenas 
 estruturalmente (`scripts/validate_workflows.py`). A API não tem autenticação de usuário final —
 é uma base de portfólio local, não um serviço de produção exposto à internet (ver
 [`docs/security.md`](docs/security.md)).
+
+---
 
 ## Descrição / Contexto
 
@@ -42,7 +49,25 @@ Accelerator Hub** (somente leitura); ou em modo **híbrido**, lendo da sandbox r
 mock local — a configuração pensada para demonstração gratuita e seca-mas-honesta do fluxo
 completo, sem nunca arriscar um writeback real.
 
-## Objetivo
+---
+
+## 🧭 Origem do Projeto
+
+O projeto foi construído a partir de uma definição técnica completa do programa, escrita antes do
+código e mantida no repositório
+([`SAP_FlowGuard_Definicao_Completa_Programa_2026-10-02.txt`](SAP_FlowGuard_Definicao_Completa_Programa_2026-10-02.txt)).
+As decisões que definiram a fundação, todas visíveis no código e nos docs:
+
+1. o motor de decisão é determinístico — nenhuma IA decide nada financeiro;
+2. a escrita no SAP é privilegiada e *fail-closed* por padrão;
+3. a demonstração não pode depender de um tenant S/4HANA pago (daí os modos `mock`, `sandbox` e
+   `hybrid`);
+4. o modo `live` fica como extensão explícita, não como simulação disfarçada;
+5. o n8n só orquestra e agenda — sem regra de negócio nem credencial nos workflows exportados.
+
+---
+
+## 🎯 Objetivo
 
 - Correlacionar documentos SAP entre módulos (SD × FI, MM × FI) e detectar exceções que uma
   reconciliação manual demoraria dias para encontrar;
@@ -56,7 +81,9 @@ completo, sem nunca arriscar um writeback real.
   dashboard executivo, com orquestração/agendamento isolado em n8n — sem nenhuma regra de negócio
   ou credencial sensível dentro dos workflows exportados.
 
-## Arquitetura
+---
+
+## 🏗️ Arquitetura
 
 ```text
                  ┌─────────────────────────────────────────────┐
@@ -110,7 +137,9 @@ completo, sem nunca arriscar um writeback real.
 Em `hybrid`, leituras vão para a sandbox SAP real e escritas são explicitamente roteadas para o
 Mock SAP local — nunca o contrário.
 
-## Funcionamento
+---
+
+## ⚙️ Funcionamento
 
 1. `POST /runs/o2c` (ou `/runs/p2p`, `/runs/fi`) dispara o `MonitorService`, que busca os
    documentos correspondentes no provider ativo e gera um `correlation_id` se nenhum for enviado
@@ -132,7 +161,9 @@ Mock SAP local — nunca o contrário.
    `/health` da API, mais `/healthz` do n8n, e apresenta tudo em uma única tela, com degradação
    graciosa quando a API Key do n8n não está configurada.
 
-## Modos de execução (`SAP_MODE`)
+---
+
+## 🔀 Modos de execução (`SAP_MODE`)
 
 | `SAP_MODE` | Leitura | Escrita | Uso pretendido |
 |---|---|---|---|
@@ -144,7 +175,9 @@ Mock SAP local — nunca o contrário.
 Para `sandbox`/`hybrid`, defina `SAP_API_KEY` e copie a *base URL* vigente na tela **Try Out** da
 API escolhida no Business Accelerator Hub. A disponibilidade de endpoints varia por API publicada.
 
-## Regras de negócio implementadas
+---
+
+## 🧠 Regras de negócio implementadas
 
 O motor (`src/flowguard/rules/engine.py`) é explicitamente documentado no código como
 determinístico — nenhuma IA participa da decisão.
@@ -178,7 +211,9 @@ determinístico — nenhuma IA participa da decisão.
 Regras marcadas `approval_required=True` (`MM004`, `MM005`, `MM007`, `FI001`, `FI002`) nunca podem
 virar um writeback automático — exigem aprovação humana vinculada à ação exata.
 
-## Segurança de escrita
+---
+
+## 🔒 Segurança de escrita
 
 Toda escrita de volta ao SAP (`WritebackService.execute`) passa por 6 portões em cascata, em
 ordem, antes de tocar o provider:
@@ -204,7 +239,9 @@ a acionar o SAP. Em um tenant real, use identidades técnicas separadas para lei
 nunca inclua credenciais SAP dentro de um export de workflow n8n (ver
 [`docs/security.md`](docs/security.md)).
 
-## Mock SAP: cenários sintéticos
+---
+
+## 🧪 Mock SAP: cenários sintéticos
 
 O Mock SAP (`mock_sap/`) simula paginação OData V2 (`d.results`/`__next`) e V4
 (`value`/`@odata.nextLink`), fluxo de CSRF real (`GET /mock/csrf` → token de uma via),
@@ -215,7 +252,9 @@ precondição ETag/`If-Match`, e injeção de falha via headers (`x-mock-error`,
 `quantity_variance` · `late_billing` · `duplicate_journal` · `cross_module_reference_break` ·
 `api_timeout` · `odata_pagination` · `csrf_failure` · `etag_conflict`.
 
-## Tecnologias
+---
+
+## 🛠️ Tecnologias
 
 - **Backend / API:** Python 3.10+, FastAPI, Pydantic Settings, Uvicorn;
 - **Domínio e regras:** modelos canônicos Pydantic, motor de regras determinístico próprio;
@@ -230,7 +269,56 @@ precondição ETag/`If-Match`, e injeção de falha via headers (`x-mock-error`,
 - **Qualidade:** pytest + respx, Ruff (`E`, `F`, `I`, `UP`, `B`, `SIM`), GitHub Actions (lint +
   testes + build Docker em todo push/PR).
 
-## Quick start (modo mock, sem credencial SAP)
+---
+
+## 📊 Resultados
+
+O que está medido nesta fundação, sem números de negócio: 11 regras determinísticas implementadas
+(5 O2C, 4 P2P, 2 FI), 13 cenários sintéticos no Mock SAP, 4 workflows n8n exportados (validados só
+estruturalmente) e 7 testes unitários verdes no CI (lint + testes + build Docker). Não há métricas
+de volume, tempo de fechamento ou valor recuperado: todo dado é sintético.
+
+---
+
+## 🗺️ Roadmap
+
+- **F0 — Fundação** ✅ Concluída — providers `mock`/`sandbox`/`hybrid`, 11 regras, 6 gates de
+  escrita, API, dashboard, workflows n8n inativos, 7 testes e CI.
+- **F1 — Testes de integração/contrato/end-to-end contra a stack Docker** ⏳ Planejada — ponto de
+  evolução declarado na seção Testes.
+- **F2 — Incrementos de arquitetura** ⏳ Planejada — lista de
+  [`docs/architecture.md`](docs/architecture.md) (ver Próximos Passos).
+- **F3 — Modo `live`** ⏳ Planejada — adaptadores de autenticação específicos do tenant.
+
+---
+
+## 🕓 Histórico e Mudanças
+
+| Versão | Data | O que mudou |
+|---|---|---|
+| v0.1.0 | 2026-10-03 | Fundação do SAP FlowGuard (FI/SD/MM control tower) |
+
+---
+
+## 🔮 Próximos Passos
+
+Próximos incrementos planejados em [`docs/architecture.md`](docs/architecture.md):
+
+- probes de capacidade orientados a metadados e snapshots de contrato;
+- Goods Receipt e correlação de quantidade por item;
+- adapter SOAP para `JournalEntryCreateRequestConfirmation_In`;
+- locks, retries e workers de DLQ com Redis;
+- implementação de repositório HANA;
+- AI Analyst com a política "explica, não autoriza";
+- métricas Prometheus e destino imutável de auditoria;
+- adaptadores de autenticação `live` específicos do tenant.
+
+Dependem de terceiros: um tenant S/4HANA real (communication arrangement, autenticação e allowlist
+do cliente) para o modo `live`, e uma instância n8n real para executar os workflows exportados.
+
+---
+
+## ▶️ Como rodar localmente — quick start (modo mock, sem credencial SAP)
 
 ```powershell
 Copy-Item .env.example .env
@@ -271,7 +359,7 @@ Invoke-RestMethod -Method Post http://localhost:8080/mock/scenario/po_price_vari
 Invoke-RestMethod -Method Post http://localhost:8000/runs/p2p
 ```
 
-## Desenvolvimento local
+### Desenvolvimento local
 
 ```powershell
 python -m pip install -e ".[dev]"
@@ -284,7 +372,9 @@ O validador de workflows confere apenas a estrutura dos JSON exportados (chaves 
 nomes/ids de nó únicos); a verificação de execução real contra uma instância n8n está documentada
 em [`n8n/README.md`](n8n/README.md), não automatizada neste estágio.
 
-## Estrutura do repositório
+---
+
+## 📁 Estrutura do repositório
 
 - `src/flowguard/`: domínio, regras, providers SAP, serviços e persistência;
 - `mock_sap/`: simulador de comportamento S/4HANA e cenários sintéticos;
@@ -300,7 +390,9 @@ em [`n8n/README.md`](n8n/README.md), não automatizada neste estágio.
 A definição técnica completa do programa permanece em
 `SAP_FlowGuard_Definicao_Completa_Programa_2026-10-02.txt`.
 
-## Testes
+---
+
+## ✅ Testes
 
 Sete testes unitários cobrem os pontos mais sensíveis do sistema, não a totalidade da superfície:
 
@@ -316,7 +408,9 @@ Sete testes unitários cobrem os pontos mais sensíveis do sistema, não a total
 Ainda não há testes de integração, contrato ou end-to-end executados contra a stack Docker
 completa — ponto explícito de evolução futura, não uma lacuna escondida.
 
-## Documentação adicional
+---
+
+## 📚 Documentação
 
 - [`docs/architecture.md`](docs/architecture.md) — fronteiras de decisão, providers e próximos
   incrementos planejados (probes de capacidade, adapter SOAP, locks/DLQ via Redis, métricas);
@@ -324,9 +418,60 @@ completa — ponto explícito de evolução futura, não uma lacuna escondida.
   tenant real;
 - [`docs/demo-guide.md`](docs/demo-guide.md) — roteiro reproduzível de demonstração dos cenários
   O2C e P2P;
-- [`docs/n8n-monitor.md`](docs/n8n-monitor.md) — os dois níveis de monitoramento do dashboard.
+- [`docs/n8n-monitor.md`](docs/n8n-monitor.md) — os dois níveis de monitoramento do dashboard;
+- [`n8n/README.md`](n8n/README.md) — importação e verificação manual dos workflows.
+
+---
+
+## ⚠️ Limitações
+
+- O modo `live` não está implementado (a factory levanta `NotImplementedError`);
+- Os 4 workflows n8n nunca foram executados contra uma instância real, só validados
+  estruturalmente;
+- A API não tem autenticação de usuário final — é uma base de portfólio local, não um serviço
+  exposto à internet;
+- Os 7 testes unitários cobrem os pontos mais sensíveis, não toda a superfície; não há testes de
+  integração, contrato ou end-to-end contra a stack Docker;
+- Todos os dados são sintéticos.
+
+---
+
+## Status
+
+🟡 **Em desenvolvimento — fundação funcional nos modos `mock`, `sandbox` e `hybrid`, com 7 testes
+unitários e CI.** O modo `live`, os testes de integração e a execução real dos workflows n8n são
+as próximas etapas.
+
+---
+
+## Contexto / Observações
+
+Projeto de portfólio, sem afiliação com a SAP. Nomes de produto e marcas da SAP pertencem à SAP.
+Este repositório contém apenas dados sintéticos e não concede acesso ou licenciamento a sistemas
+SAP.
+
+---
+
+## 🔗 Projetos Relacionados
+
+| Projeto | Relação |
+|---|---|
+| [ThemisAI](https://github.com/Yuri-Fernando/ThemisAI) | governança e trilha de auditoria aplicadas a IA; mesma filosofia de decisão auditável |
+| [IFRS17_Risk](https://github.com/Yuri-Fernando/IFRS17_Risk) | outro projeto do portfólio no domínio financeiro/contábil |
+
+---
+
+## 🤖 Autor
+
+**Yuri Fernando Dubbern**
+
+Engenharia Elétrica · Ciência da Computação · Inteligência Artificial ·
+Sistemas Embarcados · Projeto de Hardware · Pesquisa e Desenvolvimento
+
+[LinkedIn](https://www.linkedin.com/in/yuridubbern) · [GitHub](https://github.com/Yuri-Fernando) · [Lattes](http://lattes.cnpq.br/7151392692642166) · [Linktree](https://linktr.ee/yuri.f.dubbern)
+
+---
 
 ## Licença
 
-MIT. Nomes de produto e marcas da SAP pertencem à SAP. Este repositório contém apenas dados
-sintéticos e não concede acesso ou licenciamento a sistemas SAP.
+MIT — ver [LICENSE](LICENSE). Nomes de produto e marcas da SAP pertencem à SAP.
