@@ -86,19 +86,14 @@ As decisões que definiram a fundação, todas visíveis no código e nos docs:
 ## 🏗️ Arquitetura
 
 ```mermaid
-flowchart TB
-    MODE{"SAP_MODE (.env)"}
-    MODE -->|mock| MOCK["Mock SAP (FastAPI)<br/>OData V2/V4 · CSRF · ETag"]
-    MODE -->|sandbox| HUB["SAP Business Accelerator Hub<br/>somente leitura"]
-    MODE -->|hybrid| PROV
-    MODE -->|live| NI["NotImplementedError<br/>ponto de extensão explícito"]
-    MOCK & HUB --> PROV["SapProvider<br/>hybrid: lê sandbox, escreve mock"]
-    PROV --> MAP["Mapeamento OData → modelos canônicos<br/>SalesOrder · BillingDocument · PurchaseOrder<br/>SupplierInvoice · JournalEntry"]
-    MAP --> RULES["RulesEngine determinístico<br/>O2C · P2P · FI"]
-    RULES --> DB[("PostgreSQL<br/>exceções · aprovações · auditoria · idempotência")]
-    DB --> API["FlowGuard API"] & APR["ApprovalService<br/>fila humana"] & WB["WritebackService<br/>6 gates em cascata"]
-    API & APR & WB --> N8N["n8n<br/>agendamento, sem regra de negócio"]
-    API & APR & WB --> DASH["Dashboard executivo"]
+flowchart LR
+    MODE{"SAP_MODE"} -->|"mock · sandbox · hybrid"| PROV["SapProvider<br/>mock OData ou Hub (leitura)"]
+    MODE -.->|"live"| NI["Ponto de extensão<br/>(não implementado)"]
+    PROV --> MAP["Mapeamento OData<br/>→ modelos canônicos"]
+    MAP --> RULES["RulesEngine<br/>O2C · P2P · FI"]
+    RULES --> DB[("PostgreSQL<br/>exceções · auditoria")]
+    DB --> SVC["API · aprovações<br/>writeback com 6 gates"]
+    SVC --> OUT["n8n (agenda)<br/>dashboard executivo"]
 ```
 
 | Domínio | Regras |
