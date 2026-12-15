@@ -85,54 +85,27 @@ As decisões que definiram a fundação, todas visíveis no código e nos docs:
 
 ## 🏗️ Arquitetura
 
-```text
-                 ┌─────────────────────────────────────────────┐
-                 │               SAP_MODE (.env)                │
-                 │     mock   │   sandbox   │   hybrid   │ live │
-                 └──────┬─────────────┬────────────┬──────┬─────┘
-                        │             │            │      │
-                        ▼             ▼            ▼      ▼
-                 ┌────────────┐ ┌───────────────┐  │  NotImplementedError
-                 │  Mock SAP  │ │ SAP Business   │  │  (ponto de extensão
-                 │  (FastAPI) │ │ Accelerator Hub│  │   explícito)
-                 │ OData V2/V4│ │   (somente     │  │
-                 │ CSRF · ETag│ │    leitura)    │  │
-                 └─────┬──────┘ └───────┬────────┘  │
-                       │                │            │
-                       └───────┬────────┘            │
-                               ▼                      │
-                     SapProvider (abstração)  ◄───────┘
-              mock · sandbox · hybrid (lê sandbox, escreve mock)
-                               │
-                               ▼
-                 mapeamento OData → modelos canônicos
-            (SalesOrder · BillingDocument · PurchaseOrder ·
-             SupplierInvoice · JournalEntry)
-                               │
-                               ▼
-                     RulesEngine (determinístico)
-              O2C (SD001/SD002/SD004/SD005/CROSS004)
-              P2P (MM003/MM004/MM005/MM007)
-              FI  (FI001/FI002)
-                               │
-                               ▼
-         deduplicação por fingerprint + persistência (PostgreSQL)
-         flowguard_exceptions · flowguard_approvals ·
-         flowguard_audit_events · flowguard_idempotency
-                               │
-                 ┌─────────────┼──────────────┐
-                 ▼             ▼              ▼
-          FlowGuard API   ApprovalService   WritebackService
-          (FastAPI)       (fila humana)     (6 gates em cascata,
-                                              ver Segurança de escrita)
-                 │             │              │
-                 └─────┬───────┴──────┬───────┘
-                       ▼              ▼
-                n8n (agendamento    Dashboard executivo
-                /orquestração,      (exceções, risco,
-                sem regra de        aprovações, saúde
-                negócio embutida)   do n8n)
+```mermaid
+flowchart TB
+    MODE{"SAP_MODE (.env)"}
+    MODE -->|mock| MOCK["Mock SAP (FastAPI)<br/>OData V2/V4 · CSRF · ETag"]
+    MODE -->|sandbox| HUB["SAP Business Accelerator Hub<br/>somente leitura"]
+    MODE -->|hybrid| PROV
+    MODE -->|live| NI["NotImplementedError<br/>ponto de extensão explícito"]
+    MOCK & HUB --> PROV["SapProvider<br/>hybrid: lê sandbox, escreve mock"]
+    PROV --> MAP["Mapeamento OData → modelos canônicos<br/>SalesOrder · BillingDocument · PurchaseOrder<br/>SupplierInvoice · JournalEntry"]
+    MAP --> RULES["RulesEngine determinístico<br/>O2C · P2P · FI"]
+    RULES --> DB[("PostgreSQL<br/>exceções · aprovações · auditoria · idempotência")]
+    DB --> API["FlowGuard API"] & APR["ApprovalService<br/>fila humana"] & WB["WritebackService<br/>6 gates em cascata"]
+    API & APR & WB --> N8N["n8n<br/>agendamento, sem regra de negócio"]
+    API & APR & WB --> DASH["Dashboard executivo"]
 ```
+
+| Domínio | Regras |
+|---|---|
+| O2C | SD001 · SD002 · SD004 · SD005 · CROSS004 |
+| P2P | MM003 · MM004 · MM005 · MM007 |
+| FI | FI001 · FI002 |
 
 Em `hybrid`, leituras vão para a sandbox SAP real e escritas são explicitamente roteadas para o
 Mock SAP local — nunca o contrário.
