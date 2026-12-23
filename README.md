@@ -86,14 +86,17 @@ As decisões que definiram a fundação, todas visíveis no código e nos docs:
 ## 🏗️ Arquitetura
 
 ```mermaid
-flowchart LR
-    MODE{"SAP_MODE"} -->|"mock · sandbox · hybrid"| PROV["SapProvider<br/>mock OData ou Hub (leitura)"]
-    MODE -.->|"live"| NI["Ponto de extensão<br/>(não implementado)"]
-    PROV --> MAP["Mapeamento OData<br/>→ modelos canônicos"]
-    MAP --> RULES["RulesEngine<br/>O2C · P2P · FI"]
-    RULES --> DB[("PostgreSQL<br/>exceções · auditoria")]
-    DB --> SVC["API · aprovações<br/>writeback com 6 gates"]
-    SVC --> OUT["n8n (agenda)<br/>dashboard executivo"]
+flowchart TB
+    subgraph R1["Leitura do SAP"]
+        direction LR
+        MODE{"SAP_MODE"} -->|"mock · sandbox · hybrid"| PROV["SapProvider<br/>mock OData ou Hub (leitura)"] --> MAP["Mapeamento OData<br/>→ modelos canônicos"]
+        MODE -.->|"live"| NI["Ponto de extensão<br/>(não implementado)"]
+    end
+    subgraph R2["Regras e operação"]
+        direction LR
+        RULES["RulesEngine<br/>O2C · P2P · FI"] --> DB[("PostgreSQL<br/>exceções · auditoria")] --> SVC["API · aprovações<br/>writeback com 6 gates"] --> OUT["n8n (agenda)<br/>dashboard executivo"]
+    end
+    R1 --> R2
 ```
 
 | Domínio | Regras |
@@ -346,20 +349,20 @@ em [`n8n/README.md`](n8n/README.md), não automatizada neste estágio.
 
 ```text
 SAP-FlowGuard/
-├── src/flowguard/          # domínio, regras, providers SAP, serviços e persistência
-├── mock_sap/               # simulador S/4HANA e cenários sintéticos
+├── src/flowguard/            # domínio, regras, providers SAP, serviços e persistência
+├── mock_sap/                 # simulador S/4HANA e cenários sintéticos
 ├── apps/
-│   ├── api/                # API de orquestração (FastAPI)
-│   └── dashboard/          # dashboard executivo e monitor de n8n
+│   ├── api/                  # API de orquestração (FastAPI)
+│   └── dashboard/            # dashboard executivo e monitor de n8n
 ├── n8n/
-│   ├── workflows/          # exports prontos para importação, inativos por padrão
+│   ├── workflows/            # exports prontos para importação, inativos por padrão
 │   └── credentials.example/  # modelo de credenciais, sem valores reais
-├── sql/postgres/           # criação do schema flowguard
-├── scripts/                # validação de workflows e geração do notebook
+├── sql/postgres/             # criação do schema flowguard
+├── scripts/                  # validação de workflows e geração do notebook
 ├── output/jupyter-notebook/  # notebook end-to-end gerado
-├── tests/unit/             # regras, segurança de escrita, monitor de n8n, notebook
-├── docs/                   # arquitetura, segurança, guia de demo e monitor de n8n
-├── .github/workflows/      # CI
+├── tests/unit/               # regras, segurança de escrita, monitor de n8n, notebook
+├── docs/                     # arquitetura, segurança, guia de demo e monitor de n8n
+├── .github/workflows/        # CI
 ├── SAP_FlowGuard_Definicao_Completa_Programa_2026-10-02.txt  # definição técnica completa
 └── docker-compose*.yml · Dockerfile · Makefile · pyproject.toml · ruff.toml · LICENSE
 ```
