@@ -344,19 +344,27 @@ em [`n8n/README.md`](n8n/README.md), não automatizada neste estágio.
 
 ## 📁 Estrutura do repositório
 
-- `src/flowguard/`: domínio, regras, providers SAP, serviços e persistência;
-- `mock_sap/`: simulador de comportamento S/4HANA e cenários sintéticos;
-- `apps/api/`: API de orquestração (FastAPI);
-- `apps/dashboard/`: dashboard executivo e monitor de n8n;
-- `n8n/workflows/`: exports versionados prontos para importação, inativos por padrão;
-- `sql/postgres/`: script de criação do schema `flowguard` (as tabelas de negócio são criadas em
-  runtime pelo SQLAlchemy);
-- `docs/`: arquitetura, segurança, guia de demo e monitor de n8n;
-- `scripts/`: validação de workflows e geração do notebook end-to-end;
-- `tests/unit/`: regras determinísticas, segurança de escrita, monitor de n8n, notebook.
+```text
+SAP-FlowGuard/
+├── src/flowguard/          # domínio, regras, providers SAP, serviços e persistência
+├── mock_sap/               # simulador S/4HANA e cenários sintéticos
+├── apps/
+│   ├── api/                # API de orquestração (FastAPI)
+│   └── dashboard/          # dashboard executivo e monitor de n8n
+├── n8n/
+│   ├── workflows/          # exports prontos para importação, inativos por padrão
+│   └── credentials.example/  # modelo de credenciais, sem valores reais
+├── sql/postgres/           # criação do schema flowguard
+├── scripts/                # validação de workflows e geração do notebook
+├── output/jupyter-notebook/  # notebook end-to-end gerado
+├── tests/unit/             # regras, segurança de escrita, monitor de n8n, notebook
+├── docs/                   # arquitetura, segurança, guia de demo e monitor de n8n
+├── .github/workflows/      # CI
+├── SAP_FlowGuard_Definicao_Completa_Programa_2026-10-02.txt  # definição técnica completa
+└── docker-compose*.yml · Dockerfile · Makefile · pyproject.toml · ruff.toml · LICENSE
+```
 
-A definição técnica completa do programa permanece em
-`SAP_FlowGuard_Definicao_Completa_Programa_2026-10-02.txt`.
+Não versionado (ver [`.gitignore`](.gitignore)): `.env`, bancos locais (`*.db`), volumes do Docker (`n8n_data/`, `postgres_data/`, `redis_data/`), builds e caches. As tabelas de negócio são criadas em tempo de execução pelo SQLAlchemy.
 
 ---
 
