@@ -404,6 +404,27 @@ def test_503_opens_the_circuit_keeps_the_job_and_recovers(repository, settings, 
         )  # voltar não é o mesmo que resolver
 
 
+def test_api_shows_the_circuit_of_the_worker(client, repository, settings, sap, new_order):
+    """Regressão: a API mostrava o próprio circuito, sempre fechado, com o do worker aberto."""
+    headers = client.login("operador.d001")
+
+    def seen() -> dict:
+        return client.get("/api/v1/integrations/health", headers=headers).json()
+
+    assert seen()["circuit"] == "unknown" and seen()["workers"]["alive"] == 0
+    new_order(upto="CONFIRMED")
+    sap.faults.append(Fault(status=503, count=1))
+    worker = Worker(repository, make_provider(failure_threshold=1, open_seconds=60), settings)
+    worker.beat()
+    assert seen()["circuit"] == "closed"
+    asyncio.run(worker.drain())
+    assert seen()["circuit"] == "open" and seen()["workers"]["alive"] == 1
+    assert "flowguard_sap_circuit_open 1.0" in client.get("/metrics").text
+    with repository.session() as session, session.begin():
+        session.execute(text("UPDATE flowguard_workers SET seen_at = now() - interval '1 minute'"))
+    assert seen()["circuit"] == "unknown"
+
+
 def test_429_waits_at_least_the_retry_after(repository, settings, provider, sap, new_order):
     order = new_order(upto="CONFIRMED")
     sap.faults.append(Fault(status=429, retry_after=120))

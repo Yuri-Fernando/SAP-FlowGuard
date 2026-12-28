@@ -195,6 +195,18 @@ def errors(session: Session, scope: list[str] | None, period: str) -> dict:
     }  # fmt: skip
 
 
+def workers(session: Session, alive_seconds: int = 30) -> dict:
+    """Workers vistos há pouco e o pior circuito entre eles. Sem worker vivo, é ``unknown``."""
+    rows = _run(session, """
+        SELECT id, circuit, seen_at,
+               seen_at > clock_timestamp() - make_interval(secs => :alive) AS alive
+          FROM flowguard_workers ORDER BY seen_at DESC LIMIT 20""",
+        None, alive=alive_seconds)  # fmt: skip
+    states = {row["circuit"] for row in rows if row["alive"]}
+    worst = next((s for s in ("open", "half-open", "closed") if s in states), "unknown")
+    return {"circuit": worst, "alive": sum(row["alive"] for row in rows), "items": rows}
+
+
 def upstream(session: Session, minutes: int = 720) -> dict:
     """Saúde da integração na janela. Percentis sobre as chamadas observadas, não sobre médias.
 

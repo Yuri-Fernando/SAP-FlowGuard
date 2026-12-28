@@ -1,5 +1,25 @@
 name: sap-flowguard
 
+# Ambiente local de demonstração: dados sintéticos, SAP simulado e identidades de teste.
+# Fora daqui, ENVIRONMENT=production (o padrão) recusa DEMO_AUTH e LEGACY_ANONYMOUS_ACCESS.
+
+x-python: &python
+  build: .
+  image: sap-flowguard:0.2.0
+  env_file:
+    - path: .env
+      required: false
+  environment: &python-env
+    ENVIRONMENT: local
+    DEMO_AUTH: "true"
+    LEGACY_ANONYMOUS_ACCESS: "true"
+    SAP_MODE: ${SAP_MODE:-mock}
+    RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-600}
+    WORKER_LEASE_SECONDS: ${WORKER_LEASE_SECONDS:-60}
+    SAP_MOCK_BASE_URL: http://sap-mock:8080
+    DATABASE_URL: postgresql+psycopg://flowguard:flowguard@postgres:5432/flowguard
+    REDIS_URL: redis://redis:6379/0
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -16,7 +36,7 @@ services:
       timeout: 3s
       retries: 20
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
 
   redis:
     image: redis:7-alpine
@@ -29,36 +49,61 @@ services:
       timeout: 3s
       retries: 20
     ports:
-      - "6379:6379"
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
 
   sap-mock:
-    build: .
+    <<: *python
     command: ["uvicorn", "mock_sap.main:app", "--host", "0.0.0.0", "--port", "8080"]
     environment:
       DEMO_SCENARIO: ${DEMO_SCENARIO:-billing_without_fi}
+    healthcheck: &http-check
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
     ports:
-      - "8080:8080"
+      - "127.0.0.1:${SAP_MOCK_PORT:-8080}:8080"
 
-  flowguard-api:
-    build: .
-    command: ["uvicorn", "apps.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
-    env_file:
-      - path: .env
-        required: false
-    environment:
-      SAP_MODE: ${SAP_MODE:-mock}
-      SAP_MOCK_BASE_URL: http://sap-mock:8080
-      DATABASE_URL: postgresql+psycopg://flowguard:flowguard@postgres:5432/flowguard
-      REDIS_URL: redis://redis:6379/0
+  # Schema e carga rodam uma vez e saem. A API não altera schema: se ele estiver velho, ela não sobe.
+  migrate:
+    <<: *python
+    command: ["python", "-m", "flowguard.migrate", "upgrade"]
     depends_on:
       postgres:
         condition: service_healthy
+
+  seed:
+    <<: *python
+    command: ["python", "-m", "flowguard.dealerops.seed", "--if-empty"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  flowguard-api:
+    <<: *python
+    command: ["uvicorn", "apps.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    depends_on:
+      seed:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
       sap-mock:
-        condition: service_started
+        condition: service_healthy
+    healthcheck:
+      <<: *http-check
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=2)"]
     ports:
-      - "8000:8000"
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+
+  worker:
+    <<: *python
+    command: ["python", "-m", "flowguard.dealerops.worker"]
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+      sap-mock:
+        condition: service_healthy
+    restart: on-failure
 
   n8n:
     image: docker.n8n.io/n8nio/n8n:latest
@@ -81,12 +126,11 @@ services:
       postgres:
         condition: service_healthy
       flowguard-api:
-        condition: service_started
+        condition: service_healthy
     ports:
-      - "5678:5678"
+      - "127.0.0.1:5678:5678"
 
 volumes:
   postgres_data:
   redis_data:
   n8n_data:
-

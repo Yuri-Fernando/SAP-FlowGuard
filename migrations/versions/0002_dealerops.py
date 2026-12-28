@@ -93,6 +93,13 @@ def upgrade() -> None:
         op.f("ix_flowguard_upstream_calls_at"), "flowguard_upstream_calls", ["at"], unique=False
     )
     op.create_table(
+        "flowguard_workers",
+        sa.Column("id", sa.String(length=120), nullable=False),
+        sa.Column("circuit", sa.String(length=20), nullable=False),
+        sa.Column("seen_at", sa.DateTime(timezone=True), nullable=False),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_flowguard_workers")),
+    )
+    op.create_table(
         "flowguard_users",
         sa.Column("id", sa.Uuid(as_uuid=False), nullable=False),
         sa.Column("subject", sa.String(length=120), nullable=False),
@@ -611,6 +618,7 @@ def downgrade() -> None:
     op.drop_index(op.f("ix_flowguard_customers_dealer_id"), table_name="flowguard_customers")
     op.drop_table("flowguard_customers")
     op.drop_table("flowguard_users")
+    op.drop_table("flowguard_workers")
     op.drop_index(op.f("ix_flowguard_upstream_calls_at"), table_name="flowguard_upstream_calls")
     op.drop_table("flowguard_upstream_calls")
     op.drop_table("flowguard_products")

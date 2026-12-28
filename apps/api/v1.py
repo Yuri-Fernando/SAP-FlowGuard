@@ -137,7 +137,7 @@ def ready(request: Request):
     """Só o banco decide a prontidão. SAP fora do ar é degradação: a fila absorve."""
     if not request.app.state.repository.ping():
         raise Unavailable("Database is not ready")
-    return {"status": "ready", "sap_circuit": request.app.state.provider.circuit_state}
+    return {"status": "ready"}
 
 
 @router.get("/demo/personas", tags=["demo"])
@@ -444,12 +444,14 @@ async def integration_health(request: Request, user: CurrentUser):
     provider, repository = request.app.state.provider, request.app.state.repository
     capabilities = await provider.discover_capabilities()
     with repository.session() as session:
+        found = metrics.workers(session)
         return {
             "mode": request.app.state.settings.sap_mode,
             "write_target": {"mock": "mock", "hybrid": "mock"}.get(
                 request.app.state.settings.sap_mode, "none"
             ),
-            "circuit": provider.circuit_state,
+            "circuit": found["circuit"],
+            "workers": found,
             "capabilities": capabilities,
             "traffic": metrics.upstream(session),
             "queue": metrics.backlog(session, user.scope()),

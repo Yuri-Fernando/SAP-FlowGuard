@@ -188,12 +188,44 @@ def test_successful_csrf_before_each_failing_post_does_not_hide_the_outage():
 
     async def scenario():
         for _ in range(3):
-            await client.send("GET", "/csrf")
+            await client.send("GET", "/csrf", preparatory=True)
             with pytest.raises(SapUnavailableError):
                 await client.send("POST", "/write")
 
     asyncio.run(scenario())
     assert client.breaker.state == "open"
+
+
+def test_healthy_traffic_before_the_outage_does_not_delay_the_circuit():
+    """Regressão: com janela de 60 s, o sucesso anterior diluía a falha e pedidos foram à DLQ."""
+    healthy = [True]
+    client = make(
+        lambda r: httpx.Response(200 if healthy[0] or r.method == "GET" else 503),
+        attempts=1, failure_threshold=5, open_seconds=0,
+    )  # fmt: skip
+
+    async def deliver():
+        await client.send("GET", "/csrf", preparatory=True)
+        await client.send("POST", "/write")
+
+    async def scenario():
+        for _ in range(50):
+            await deliver()
+        healthy[0] = False
+        for _ in range(5):
+            assert client.breaker.opened_at is None
+            with pytest.raises(SapUnavailableError):
+                await deliver()
+        assert client.breaker.opened_at is not None
+        # Descanso de zero segundo: já é hora do teste. O CSRF passa, mas quem decide é o POST.
+        with pytest.raises(SapUnavailableError):
+            await deliver()
+        assert client.breaker.opened_at is not None
+        healthy[0] = True
+        await deliver()
+        assert client.breaker.state == "closed"
+
+    asyncio.run(scenario())
 
 
 def test_rare_failures_in_healthy_traffic_do_not_open_it():

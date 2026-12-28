@@ -400,6 +400,16 @@ class UpstreamCall(Base):
     synthetic: Mapped[bool] = mapped_column(Boolean)
 
 
+class WorkerBeat(Base):
+    """Batimento de cada worker. O circuito do SAP vive na memória dele, não na da API."""
+
+    __tablename__ = "flowguard_workers"
+
+    id: Mapped[str] = mapped_column(String(120), primary_key=True)
+    circuit: Mapped[str] = mapped_column(String(20))
+    seen_at: Mapped[datetime] = mapped_column(At)
+
+
 # --- v0.2: operação -------------------------------------------------------------------------
 
 

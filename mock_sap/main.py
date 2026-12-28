@@ -16,6 +16,7 @@ app = FastAPI(
 app.state.scenario = os.getenv("DEMO_SCENARIO", "billing_without_fi")
 app.state.data = load_scenario(app.state.scenario)
 app.state.faults = []
+app.state.order_effects = {}  # referência -> pedidos recebidos e efeitos gravados
 app.state.commands = {}  # command_id -> resultado: é o que permite reconciliar
 app.state.versions = {}  # documento -> versão, para o ETag
 
@@ -229,6 +230,12 @@ async def find_command(command_id: str):
     return app.state.commands[command_id]
 
 
+@app.get("/mock/order-effects/{reference}")
+async def order_effects(reference: str):
+    """Quantas vezes o pedido chegou e quantos efeitos deixou. Prova de não duplicidade."""
+    return app.state.order_effects.get(reference, {"requests": 0, "effects": 0})
+
+
 @app.post("/mock/order-events/{operation}")
 async def order_event(
     operation: str,
@@ -239,9 +246,11 @@ async def order_event(
     """Recebe eventos de pedido. Repetir o mesmo ``x-command-id`` devolve o mesmo resultado."""
     if x_csrf_token != "flowguard-mock-csrf-token":
         raise HTTPException(status_code=403, detail="Invalid CSRF token")
+    reference = str(payload.get("external_reference", ""))
+    seen = app.state.order_effects.setdefault(reference, {"requests": 0, "effects": 0})
+    seen["requests"] += 1
     if x_command_id in app.state.commands:
         return app.state.commands[x_command_id]
-    reference = str(payload.get("external_reference", ""))
     if not reference or payload.get("schema") != 1:
         raise HTTPException(status_code=400, detail="Unsupported event payload")
     number = f"{zlib.crc32(reference.encode()):010d}"
@@ -255,5 +264,6 @@ async def order_event(
         }
     else:
         raise HTTPException(status_code=404, detail="Unknown event")
+    seen["effects"] += 1
     app.state.commands[x_command_id] = {**result, "simulated": True}
     return app.state.commands[x_command_id]

@@ -16,6 +16,7 @@ from apps.api import v1
 from apps.api.http import CurrentUser, LegacyReader, install
 from flowguard import __version__, migrate
 from flowguard.config import Settings, get_settings
+from flowguard.dealerops.metrics import workers
 from flowguard.domain.models import ApprovalDecision, ApprovalState
 from flowguard.errors import NotFound, UpstreamFailed
 from flowguard.persistence import Repository
@@ -142,7 +143,9 @@ def _legacy_routes(app: FastAPI) -> None:
             )
         for severity in ("LOW", "MEDIUM", "HIGH", "CRITICAL"):
             found.incidents.labels(severity).set(open_now.get(severity, 0))
-        found.circuit.set(app.state.provider.circuit_state == "open")
+            beats = workers(session)
+        found.circuit.set(beats["circuit"] == "open")
+        found.workers.set(beats["alive"])
         return Response(found.render(), media_type="text/plain; version=0.0.4")
 
     @app.get("/capabilities", tags=["legacy"])

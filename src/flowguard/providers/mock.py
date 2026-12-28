@@ -99,7 +99,9 @@ class MockSapProvider(SapProvider):
         return await self._post(operation, f"/mock/order-events/{operation}", payload, headers)
 
     async def _post(self, action: str, path: str, payload: dict, headers: dict) -> dict:
-        token = await self.http.send("GET", "/mock/csrf", headers={"x-csrf-token": "fetch"})
+        token = await self.http.send(
+            "GET", "/mock/csrf", preparatory=True, headers={"x-csrf-token": "fetch"}
+        )
         headers = {**headers, "x-csrf-token": token.headers.get("x-csrf-token", "")}
         try:
             response = await self.http.send("POST", path, json=payload, headers=headers)

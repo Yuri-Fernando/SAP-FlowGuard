@@ -48,7 +48,8 @@ class Settings(BaseSettings):
     max_request_bytes: int = 256_000
     rate_limit_per_minute: int = 600
     cors_origins: str = ""
-    worker_max_attempts: int = 5
+    # Com espera dobrada a cada falha, 8 tentativas cobrem perto de 3 minutos de SAP fora.
+    worker_max_attempts: int = 8
     worker_lease_seconds: int = 60
     quality_report_path: str = "docs/evidence/quality.json"
 

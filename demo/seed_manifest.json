@@ -1,0 +1,48 @@
+{
+  "seed": 20261210,
+  "anchor": "2026-12-01T15:00:00+00:00",
+  "counts": {
+    "flowguard_dealers": 18,
+    "flowguard_users": 6,
+    "flowguard_user_roles": 6,
+    "flowguard_customers": 450,
+    "flowguard_products": 164,
+    "flowguard_orders": 1600,
+    "flowguard_order_events": 9125,
+    "flowguard_order_items": 3623,
+    "flowguard_deliveries": 1462,
+    "flowguard_delivery_items": 3330,
+    "flowguard_invoices": 1332,
+    "flowguard_stock": 2952,
+    "flowguard_upstream_calls": 3520,
+    "flowguard_jobs": 2890,
+    "flowguard_incidents": 32,
+    "flowguard_incident_events": 96
+  },
+  "hashes": {
+    "flowguard_dealers": "89ba33ce383bdc1c87bb60c607bca5e10855c7bdc480df4b83128d6fdb9a55b5",
+    "flowguard_users": "0fd6c884006376267426f36cae2edcda7f2d24f1b3539af5bc45723ab5b5a9e5",
+    "flowguard_user_roles": "a669de44cf0328e32fb215521b035e9505fd51ab83555857677d74de2a56a594",
+    "flowguard_customers": "1c2cee3cf961baccab316c178efc3f765c4caea90bf628431385d027a1a5b5af",
+    "flowguard_products": "ba3aa6fdea3965191532350b396db5da760a4aed42b4e3b3df320bc6548f3d44",
+    "flowguard_orders": "47084b51de1d727bb44863dc5456e0e48f6ef4d932a72aa2208fcc6a33fb9246",
+    "flowguard_order_events": "602f6aa689de7f9b3dd9cbde554c8d6d1440c7687aa5afdb50e2a0d6ef56f328",
+    "flowguard_order_items": "7e8f3383401a3c04f01947bc7a3052d3d144c9bda87859f8a1f87d6be3b7f0df",
+    "flowguard_deliveries": "b912be7baa550277401ab456c9d590f5a36995cc719a3941d95484546a13451f",
+    "flowguard_delivery_items": "d654b7eea146f9ed56af18a9e3e18e6dbb2dc3c0959b1d6633419a9639587958",
+    "flowguard_invoices": "519a241bf97651e08b2dd0c27fde0e37da4440a7fe2fd7da3b525c9bbe5320a0",
+    "flowguard_stock": "ae17c94d89baf9e85989518105fb69e8ccada5bfe52f64924900f930135fe5de",
+    "flowguard_upstream_calls": "5d6e4d68e10f98aa2d331f41b93c206fe3a1995eed7f5318297086811a1a45c6",
+    "flowguard_jobs": "d1b3016039adc655300bdf83d7e8be82e3534ed47ce37864605f7cf3d20407e6",
+    "flowguard_incidents": "0133b17651683f0a957d4847d9801345e78862173013de2482e9c63f282601a8",
+    "flowguard_incident_events": "0dceae69e6726a0e1a54878c9a0aac1097830f627765cb9b6be1f339fc050bef"
+  },
+  "scenarios": {
+    "C01": 24,
+    "C02": 30,
+    "C03": 18,
+    "C04": 20,
+    "C05": 16,
+    "C06": 20
+  }
+}

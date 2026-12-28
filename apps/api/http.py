@@ -63,7 +63,12 @@ class Metrics:
             registry=self.registry,
         )  # fmt: skip
         self.circuit = Gauge(
-            "flowguard_sap_circuit_open", "1 = circuito do SAP aberto", registry=self.registry
+            "flowguard_sap_circuit_open",
+            "1 = circuito do SAP aberto em algum worker",
+            registry=self.registry,
+        )
+        self.workers = Gauge(
+            "flowguard_workers_alive", "Workers vistos nos últimos 30 s", registry=self.registry
         )
 
     def render(self) -> bytes:

@@ -26,13 +26,13 @@ RULES: list[tuple[str, Module, str, Severity, str, str, str]] = [
         "DO001", Module.SD, "O2C", Severity.HIGH, "RB-003",
         "Verificar por que a entrega concluída não foi faturada",
         """SELECT o.dealer_id, o.id AS order_id, o.external_reference AS document,
-              o.total AS amount,
+                  o.total AS amount,
                   'entregue em ' || to_char(max(d.actual_at), 'YYYY-MM-DD') AS evidence
              FROM flowguard_orders o JOIN flowguard_deliveries d ON d.order_id = o.id
             WHERE o.status = 'DELIVERED'
               AND NOT EXISTS (SELECT 1 FROM flowguard_invoices i WHERE i.order_id = o.id)
             GROUP BY o.id
-       HAVING max(d.actual_at) < CAST(:now AS timestamptz) - interval '5 days'""",
+           HAVING max(d.actual_at) < CAST(:now AS timestamptz) - interval '5 days'""",
     ),
     (
         "DO002", Module.CROSS, "O2C", Severity.CRITICAL, "RB-003",
@@ -47,11 +47,11 @@ RULES: list[tuple[str, Module, str, Severity, str, str, str]] = [
         "DO003", Module.SD, "LOGISTICS", Severity.MEDIUM, "RB-003",
         "Cobrar nova previsão da transportadora e avisar a concessionária",
         """SELECT d.dealer_id, d.order_id, o.external_reference AS document,
-              o.total AS amount,
+                  o.total AS amount,
                   'prevista para ' || to_char(d.planned_at, 'YYYY-MM-DD') AS evidence
              FROM flowguard_deliveries d JOIN flowguard_orders o ON o.id = d.order_id
             WHERE d.status IN ('PLANNED', 'SHIPPED')
-         AND d.planned_at < CAST(:now AS timestamptz)""",
+              AND d.planned_at < CAST(:now AS timestamptz)""",
     ),
     (
         "DO004", Module.MM, "LOGISTICS", Severity.MEDIUM, "RB-003",

@@ -11,14 +11,17 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+import os
 import random
 import signal
+import socket
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Protocol
 from uuid import uuid4
 
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import and_, delete, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from flowguard import sanitize
@@ -35,7 +38,14 @@ from flowguard.providers.base import (
     SapUnavailableError,
 )
 from flowguard.security import Principal
-from flowguard.tables import IntegrationJob, Invoice, Order, OrderEvent, OutboxEvent
+from flowguard.tables import (
+    IntegrationJob,
+    Invoice,
+    Order,
+    OrderEvent,
+    OutboxEvent,
+    WorkerBeat,
+)
 
 UTC = timezone.utc
 log = logging.getLogger("flowguard.worker")
@@ -97,6 +107,24 @@ class Worker:
     ) -> None:
         self.repository, self.provider, self.settings = repository, provider, settings
         self.transport = transport or LocalQueue(repository)
+        self.id = f"{socket.gethostname()}:{os.getpid()}"
+        self._last_beat: tuple[float, str] = (0.0, "")
+
+    def beat(self, every_seconds: float = 5.0) -> None:
+        """Publica que está vivo e o estado do circuito: a cada 5 s, ou assim que o estado muda."""
+        circuit, clock = self.provider.circuit_state, time.monotonic()
+        if circuit == self._last_beat[1] and clock - self._last_beat[0] < every_seconds:
+            return
+        now = datetime.now(UTC)
+        values = {"circuit": circuit, "seen_at": now}
+        with self.repository.session() as session, session.begin():
+            session.execute(
+                insert(WorkerBeat)
+                .values(id=self.id, **values)
+                .on_conflict_do_update(index_elements=["id"], set_=values)
+            )
+            session.execute(delete(WorkerBeat).where(WorkerBeat.seen_at < now - timedelta(days=1)))
+        self._last_beat = (clock, circuit)
 
     # --- outbox -> fila ---------------------------------------------------------------------
 
@@ -155,8 +183,11 @@ class Worker:
                     job.operation, job.payload, command_id=job.event_id
                 )
         except SapProviderError as error:
-            return self._fail(job, error)
-        return self._succeed(job, result)
+            outcome = self._fail(job, error)
+        else:
+            outcome = self._succeed(job, result)
+        self.beat()
+        return outcome
 
     def _succeed(self, job: ClaimedJob, result: dict) -> str:
         with self.repository.session() as session, session.begin():
@@ -277,6 +308,7 @@ class Worker:
     async def run(self, stop: asyncio.Event, idle_seconds: float = 1.0) -> None:
         while not stop.is_set():
             try:
+                self.beat()
                 busy = sum((await self.drain(limit=50)).values())
             except Exception:  # banco fora do ar não pode matar o worker
                 log.exception("worker loop failed; retrying")

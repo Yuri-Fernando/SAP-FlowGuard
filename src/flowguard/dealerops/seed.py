@@ -385,7 +385,7 @@ class Generator:
                      "dealer_id": o["dealer"], "order_id": o["id"], "operation": operation,
                      "payload": {"schema": 1, "external_reference": o["ref"], "currency": "BRL",
                                  "amount": str(total), "items": items},
-                     "status": "DEAD" if dead else "SUCCEEDED", "attempts": 5 if dead else 1,
+                     "status": "DEAD" if dead else "SUCCEEDED", "attempts": 8 if dead else 1,
                      "next_attempt_at": moment, "correlation_id": uid("correlation", o["ref"]),
                      "last_error_code": "SAP_503" if dead else None,
                      "last_error": "SAP POST failed with HTTP 503" if dead else None,

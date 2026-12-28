@@ -33,20 +33,20 @@ class HttpPolicy:
     backoff_seconds: float = 0.25
     max_retry_after_seconds: float = 10.0
     failure_threshold: int = 5
-    failure_window_seconds: float = 60.0
     open_seconds: float = 30.0
 
 
 class CircuitBreaker:
-    """Abre com N falhas na janela, se forem ao menos metade das chamadas.
+    """Abre com N falhas entre as últimas 2N chamadas. Depois do descanso, passa uma de teste.
 
-    Contar só falhas seguidas não serve aqui: todo POST é precedido de um GET de CSRF, e o sucesso
-    dele zeraria a conta com o SAP recusando tudo. Depois do descanso, passa uma chamada de teste.
+    A janela é por quantidade, não por tempo: o sucesso de antes da queda não atrasa a abertura.
+    Chamada preparatória (o GET de CSRF antes de cada POST) só conta quando falha. O sucesso dela
+    não prova que o SAP aceita escritas, nem fecha o circuito.
     """
 
     def __init__(self, policy: HttpPolicy, clock: Callable[[], float] = time.monotonic) -> None:
         self.policy, self.clock = policy, clock
-        self.calls: deque[tuple[float, bool]] = deque()
+        self.calls: deque[bool] = deque(maxlen=2 * policy.failure_threshold)
         self.opened_at: float | None = None
         self.probing = False
 
@@ -70,11 +70,8 @@ class CircuitBreaker:
             self.opened_at = None if ok else now
             self.calls.clear()
             return
-        self.calls.append((now, ok))
-        while self.calls[0][0] < now - self.policy.failure_window_seconds:
-            self.calls.popleft()
-        failed = sum(not good for _, good in self.calls)
-        if failed >= self.policy.failure_threshold and failed * 2 >= len(self.calls):
+        self.calls.append(ok)
+        if self.calls.count(False) >= self.policy.failure_threshold:
             self.opened_at = now
 
 
@@ -124,7 +121,13 @@ class ODataHttpClient:
         return target
 
     async def send(
-        self, method: str, url: str | httpx.URL, *, safe: bool | None = None, **kwargs
+        self,
+        method: str,
+        url: str | httpx.URL,
+        *,
+        safe: bool | None = None,
+        preparatory: bool = False,
+        **kwargs,
     ) -> httpx.Response:
         """Envia com breaker. Só operações seguras são repetidas (``safe``; padrão: GET)."""
         safe = method.upper() == "GET" if safe is None else safe
@@ -148,7 +151,9 @@ class ODataHttpClient:
                 raise
             else:
                 # 429 é limite de cota, não SAP fora do ar: não conta para abrir o circuito.
-                self._done(label, response.status_code, started, ok=response.status_code < 500)
+                healthy = response.status_code < 500
+                decisive = not (healthy and preparatory)
+                self._done(label, response.status_code, started, ok=healthy, decisive=decisive)
                 if response.status_code not in RETRYABLE:
                     return response
                 retry_after = _retry_after(response)
@@ -169,8 +174,13 @@ class ODataHttpClient:
             await self.sleep(delay)
         raise AssertionError("unreachable")
 
-    def _done(self, label: str, status: int | None, started: float, *, ok: bool) -> None:
-        self.breaker.record(ok)
+    def _done(
+        self, label: str, status: int | None, started: float, *, ok: bool, decisive: bool = True
+    ) -> None:
+        if decisive:
+            self.breaker.record(ok)
+        else:
+            self.breaker.probing = False
         if self.observe:
             self.observe(label, status, (time.perf_counter() - started) * 1000)
 
