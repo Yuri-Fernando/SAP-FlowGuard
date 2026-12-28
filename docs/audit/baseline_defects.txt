@@ -1,0 +1,7 @@
+P0-01 ação fora da allowlist chegou ao provider: True
+P0-02 mesma chave com outro payload devolveu o resultado antigo: True
+P0-04 escritas para 5 chamadas simultâneas com a mesma chave: 5
+P0-03 quem pediu aprovou o próprio pedido: True
+P0-03 aprovação da INV-A liberou a INV-Z: True
+Extra: exception_id listado após a 2ª detecção não é encontrado: True
+P0-06 nextLink para 169.254.169.254 foi seguido: True

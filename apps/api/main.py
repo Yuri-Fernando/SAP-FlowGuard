@@ -1,138 +1,212 @@
+from __future__ import annotations
+
+import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
-from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi import FastAPI, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
+from sqlalchemy import func, select
 
-from flowguard.config import get_settings
+from apps.api import v1
+from apps.api.http import CurrentUser, LegacyReader, install
+from flowguard import __version__, migrate
+from flowguard.config import Settings, get_settings
 from flowguard.domain.models import ApprovalDecision, ApprovalState
+from flowguard.errors import NotFound, UpstreamFailed
 from flowguard.persistence import Repository
-from flowguard.providers import SapWriteError, create_provider
+from flowguard.providers import SapProvider, create_provider
+from flowguard.providers.base import SapProviderError
 from flowguard.rules import RulesEngine
+from flowguard.security import DemoIssuer, TokenVerifier
 from flowguard.services import ApprovalService, MonitorService, WritebackService
+from flowguard.tables import Incident, IntegrationJob, OutboxEvent
+
+log = logging.getLogger("flowguard.api")
 
 
-class ApprovalRequest(BaseModel):
+class CommandRequest(BaseModel):
     exception_id: UUID
-    action: str
-    requested_by: str = "flowguard-operator"
+    action: str = Field(max_length=80)
+    resource_id: str = Field(min_length=1, max_length=80)
+    payload: dict[str, Any] = Field(default_factory=dict)
+    etag: str = Field(min_length=1, max_length=200)
 
 
 class DecisionRequest(BaseModel):
     decision: ApprovalDecision
-    decided_by: str
-    reason: str | None = None
+    reason: str | None = Field(None, max_length=500)
 
 
-class WritebackRequest(BaseModel):
-    action: str
-    payload: dict[str, Any] = Field(default_factory=dict)
+class WritebackRequest(CommandRequest):
     idempotency_key: str = Field(min_length=8, max_length=160)
-    actor: str
-    correlation_id: UUID = Field(default_factory=uuid4)
     approval_id: UUID | None = None
-    etag: str | None = None
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    settings = get_settings()
-    repository = Repository(settings.database_url)
-    repository.create_schema()
-    provider = create_provider(settings)
+def create_app(settings: Settings | None = None, provider: SapProvider | None = None) -> FastAPI:
+    settings = settings or get_settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        if settings.database_auto_migrate:
+            migrate.upgrade(settings.database_url)
+        else:
+            migrate.require_current(settings.database_url)
+        repository = Repository(settings.database_url)
+        sap = provider or create_provider(settings, repository.record_call)
+        app.state.repository = repository
+        app.state.provider = sap
+        app.state.monitor = MonitorService(sap, RulesEngine(), repository)
+        app.state.approvals = ApprovalService(repository, settings)
+        app.state.writeback = WritebackService(sap, repository, settings)
+        yield
+        await sap.close()
+        repository.engine.dispose()
+
+    app = FastAPI(
+        title="SAP FlowGuard API",
+        version=__version__,
+        description="DealerOps e torre de controle FI/SD/MM sobre SAP simulado. Dados sintéticos.",
+        lifespan=lifespan,
+    )
     app.state.settings = settings
-    app.state.repository = repository
-    app.state.provider = provider
-    app.state.monitor = MonitorService(provider, RulesEngine(), repository)
-    app.state.approvals = ApprovalService(repository)
-    app.state.writeback = WritebackService(provider, repository, settings)
-    yield
-    await provider.close()
+    app.state.demo = DemoIssuer(settings.auth_audience) if settings.demo_auth else None
+    app.state.verifier = TokenVerifier(
+        audience=settings.auth_audience,
+        issuer=settings.auth_issuer,
+        jwks_url=settings.auth_jwks_url,
+        demo=app.state.demo,
+    )
+    install(app)
+    if settings.cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=[o.strip() for o in settings.cors_origins.split(",")],
+            allow_methods=["GET", "POST"],
+            allow_headers=["authorization", "content-type", "idempotency-key", "x-correlation-id"],
+        )
+    app.include_router(v1.router)
+    _legacy_routes(app)
+    return app
 
 
-app = FastAPI(
-    title="SAP FlowGuard API",
-    version="0.1.0",
-    description="FI/SD/MM exception control tower with safe SAP adapters.",
-    lifespan=lifespan,
-)
+def _legacy_routes(app: FastAPI) -> None:
+    """Rotas da v0.1, mantidas para o n8n e o painel antigo (ver docs/api-v01-migration.md)."""
 
+    @app.get("/", tags=["legacy"])
+    def root():
+        return {
+            "name": "SAP FlowGuard",
+            "docs": "/docs",
+            "safety": "SAP writes are disabled by default",
+        }
 
-@app.get("/")
-async def root():
-    return {
-        "name": "SAP FlowGuard",
-        "docs": "/docs",
-        "safety": "SAP writes are disabled by default",
-    }
+    @app.get("/health", tags=["legacy"])
+    async def health():
+        provider_ok = await app.state.provider.health_check()
+        return {
+            "status": "ok" if provider_ok else "degraded",
+            "sap_mode": app.state.settings.sap_mode,
+            "provider_healthy": provider_ok,
+            "sap_write_enabled": app.state.settings.enable_sap_write,
+        }
 
+    @app.get("/metrics", include_in_schema=False)
+    def metrics():
+        found = app.state.metrics
+        with app.state.repository.session() as session:
+            jobs = dict(
+                session.execute(
+                    select(IntegrationJob.status, func.count()).group_by(IntegrationJob.status)
+                ).all()
+            )
+            for status in ("PENDING", "IN_PROGRESS", "RETRY", "UNKNOWN", "SUCCEEDED", "DEAD"):
+                found.jobs.labels(status).set(jobs.get(status, 0))
+            found.outbox.set(
+                session.scalar(
+                    select(func.count())
+                    .select_from(OutboxEvent)
+                    .where(OutboxEvent.published_at.is_(None))  # fmt: skip
+                )
+            )
+            open_now = dict(
+                session.execute(
+                    select(Incident.severity, func.count())
+                    .where(Incident.status != "RESOLVED")
+                    .group_by(Incident.severity)
+                ).all()
+            )
+        for severity in ("LOW", "MEDIUM", "HIGH", "CRITICAL"):
+            found.incidents.labels(severity).set(open_now.get(severity, 0))
+        found.circuit.set(app.state.provider.circuit_state == "open")
+        return Response(found.render(), media_type="text/plain; version=0.0.4")
 
-@app.get("/health")
-async def health():
-    provider_ok = await app.state.provider.health_check()
-    return {
-        "status": "ok" if provider_ok else "degraded",
-        "sap_mode": app.state.settings.sap_mode,
-        "provider_healthy": provider_ok,
-        "sap_write_enabled": app.state.settings.enable_sap_write,
-    }
+    @app.get("/capabilities", tags=["legacy"])
+    async def capabilities(_: LegacyReader):
+        return await app.state.provider.discover_capabilities()
 
-
-@app.get("/capabilities")
-async def capabilities():
-    return await app.state.provider.discover_capabilities()
-
-
-@app.post("/runs/{workflow}")
-async def run_monitor(workflow: str, x_correlation_id: str | None = Header(None)):
-    if workflow.lower() not in {"o2c", "p2p", "fi"}:
-        raise HTTPException(status_code=404, detail="Workflow must be o2c, p2p or fi")
-    try:
+    @app.post("/runs/{workflow}", tags=["legacy"])
+    async def run_monitor(workflow: str, request: Request, _: LegacyReader):
+        if workflow.lower() not in {"o2c", "p2p", "fi"}:
+            raise NotFound("Workflow must be o2c, p2p or fi")
         try:
-            correlation_id = UUID(x_correlation_id) if x_correlation_id else None
-        except ValueError:
-            correlation_id = uuid4()
-        return await app.state.monitor.run(workflow, correlation_id)
-    except Exception as error:
-        raise HTTPException(status_code=502, detail=str(error)) from error
+            return await app.state.monitor.run(workflow, UUID(request.state.correlation_id))
+        except SapProviderError as error:
+            log.warning("monitor failed request_id=%s", request.state.request_id, exc_info=True)
+            raise UpstreamFailed("SAP provider failed; see the server log") from error
 
+    @app.get("/exceptions", tags=["legacy"])
+    def exceptions(_: LegacyReader):
+        return app.state.repository.list_exceptions()
 
-@app.get("/exceptions")
-async def exceptions():
-    return app.state.repository.list_exceptions()
+    @app.get("/approvals", tags=["legacy"])
+    def approvals(_: LegacyReader, state: ApprovalState | None = Query(None)):
+        return app.state.repository.list_approvals(state)
 
+    # As três rotas abaixo servem também a /api/v1: são o mesmo comando protegido.
+    @app.post("/approvals", status_code=201, tags=["legacy"])
+    @app.post("/api/v1/approvals", status_code=201, tags=["writeback"])
+    def request_approval(body: CommandRequest, request: Request, user: CurrentUser):
+        return app.state.approvals.request(user, request.state.correlation_id, **body.model_dump())
 
-@app.post("/approvals", status_code=201)
-async def request_approval(request: ApprovalRequest):
-    try:
-        return app.state.approvals.request(
-            request.exception_id, request.action, request.requested_by
-        )
-    except LookupError as error:
-        raise HTTPException(status_code=404, detail=str(error)) from error
-
-
-@app.get("/approvals")
-async def approvals(state: ApprovalState | None = Query(None)):
-    return app.state.repository.list_approvals(state)
-
-
-@app.post("/approvals/{approval_id}/decision")
-async def decide_approval(approval_id: UUID, request: DecisionRequest):
-    try:
+    @app.post("/approvals/{approval_id}/decision", tags=["legacy"])
+    @app.post("/api/v1/approvals/{approval_id}/decision", tags=["writeback"])
+    def decide_approval(
+        approval_id: UUID, body: DecisionRequest, request: Request, user: CurrentUser
+    ):
         return app.state.approvals.decide(
-            approval_id, request.decision, request.decided_by, request.reason
+            user, approval_id, body.decision, body.reason, request.state.correlation_id
         )
-    except LookupError as error:
-        raise HTTPException(status_code=404, detail=str(error)) from error
-    except ValueError as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
+
+    @app.post("/writebacks", tags=["legacy"])
+    @app.post("/api/v1/writebacks/mock", tags=["writeback"])
+    async def writeback(body: WritebackRequest, request: Request, user: CurrentUser):
+        return await app.state.writeback.execute(
+            user, **body.model_dump(), correlation_id=request.state.correlation_id
+        )
+
+    @app.post("/api/v1/writebacks/{idempotency_key}/reconcile", tags=["writeback"])
+    async def reconcile(
+        idempotency_key: str, request: Request, user: CurrentUser, dealer_id: UUID | None = None
+    ):
+        return await app.state.writeback.reconcile(
+            user, str(dealer_id) if dealer_id else None, idempotency_key,
+            request.state.correlation_id,
+        )  # fmt: skip
 
 
-@app.post("/writebacks")
-async def writeback(request: WritebackRequest):
-    try:
-        return await app.state.writeback.execute(**request.model_dump())
-    except SapWriteError as error:
-        raise HTTPException(status_code=403, detail=str(error)) from error
+def _portal(app: FastAPI) -> None:
+    """Serve o build do portal, se existir. Em desenvolvimento, o Vite faz esse papel."""
+    folder = Path(__file__).parents[1] / "dealer-web" / "dist"
+    if folder.is_dir():
+        from fastapi.staticfiles import StaticFiles
+
+        app.mount("/portal", StaticFiles(directory=folder, html=True), name="portal")
+
+
+app = create_app()
+_portal(app)

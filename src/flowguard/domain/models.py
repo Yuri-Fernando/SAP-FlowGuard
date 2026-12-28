@@ -120,6 +120,13 @@ class Approval(BaseModel):
     decided_by: str | None = None
     decided_at: datetime | None = None
     reason: str | None = None
+    # Desde a v0.2 a aprovação vale para um comando exato. Sem estes campos ela não autoriza nada.
+    dealer_id: str | None = None
+    resource_id: str | None = None
+    command_payload: dict[str, Any] = Field(default_factory=dict)
+    etag: str | None = None
+    command_hash: str | None = None
+    expires_at: datetime | None = None
 
 
 class CapabilityReport(BaseModel):

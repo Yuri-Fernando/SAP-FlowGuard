@@ -1,18 +1,23 @@
 import asyncio
 import os
+import zlib
 from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
+from pydantic import BaseModel, Field
 
 from mock_sap.data import SCENARIOS, load_scenario
 
 app = FastAPI(
     title="SAP FlowGuard Mock S/4HANA",
-    version="0.1.0",
+    version="0.2.0",
     description="OData-like SAP simulator for safe, reproducible FI/SD/MM demonstrations.",
 )
 app.state.scenario = os.getenv("DEMO_SCENARIO", "billing_without_fi")
 app.state.data = load_scenario(app.state.scenario)
+app.state.faults = []
+app.state.commands = {}  # command_id -> resultado: é o que permite reconciliar
+app.state.versions = {}  # documento -> versão, para o ETag
 
 
 @app.middleware("http")
@@ -25,7 +30,50 @@ async def inject_failures(request: Request, call_next):
     latency_ms = int(request.headers.get("x-mock-latency-ms", "0"))
     if latency_ms:
         await asyncio.sleep(min(latency_ms, 10000) / 1000)
+    fault = _next_fault(request.url.path)
+    if fault:
+        if fault.apply_first:  # efeito aconteceu, a resposta é que se perdeu
+            await call_next(request)
+        await asyncio.sleep(fault.delay_s)
+        headers = {"retry-after": str(fault.retry_after)} if fault.retry_after is not None else {}
+        return Response(status_code=fault.status, content=fault.body, headers=headers)
     return await call_next(request)
+
+
+class Fault(BaseModel):
+    """Falha injetada nas próximas ``count`` chamadas cujo caminho contém ``path``."""
+
+    status: int = Field(503, ge=400, le=599)
+    count: int = Field(1, ge=1, le=10_000)
+    path: str = "/mock/order-events"
+    retry_after: float | None = None
+    delay_s: float = Field(0, ge=0, le=60)
+    apply_first: bool = False
+    body: str = "Injected failure"
+
+
+def _next_fault(path: str) -> Fault | None:
+    if path.startswith("/mock/faults") or path == "/health":
+        return None
+    for fault in app.state.faults:
+        if fault.path in path:
+            fault.count -= 1
+            if fault.count == 0:
+                app.state.faults.remove(fault)
+            return fault
+    return None
+
+
+@app.post("/mock/faults", status_code=201)
+async def inject(fault: Fault):
+    app.state.faults.append(fault)
+    return {"active": len(app.state.faults)}
+
+
+@app.delete("/mock/faults")
+async def clear_faults():
+    app.state.faults.clear()
+    return {"active": 0}
 
 
 def odata_v2(request: Request, rows: list[dict], top: int, skip: int) -> dict:
@@ -133,18 +181,79 @@ async def action(
     response: Response,
     x_csrf_token: str | None = Header(None),
     if_match: str | None = Header(None),
+    x_command_id: str | None = Header(None),
 ):
+    if x_command_id in app.state.commands:
+        return app.state.commands[x_command_id]
     if app.state.scenario == "csrf_failure" or x_csrf_token != "flowguard-mock-csrf-token":
         raise HTTPException(status_code=403, detail="Invalid CSRF token")
-    if app.state.scenario == "etag_conflict" or if_match not in {"*", 'W/"1"'}:
-        raise HTTPException(status_code=412, detail="ETag precondition failed")
-    allowed = {"post_journal_entry", "cancel_billing_document", "release_supplier_invoice"}
-    if action not in allowed:
+    if action not in DOCUMENT_FIELD:
         raise HTTPException(status_code=404, detail="Unknown mock action")
-    response.headers["etag"] = 'W/"2"'
-    return {
+    document = str(payload.get(DOCUMENT_FIELD[action], ""))
+    if app.state.scenario == "etag_conflict" or if_match != etag_of(document):
+        raise HTTPException(status_code=412, detail="ETag precondition failed")
+    app.state.versions[document] = app.state.versions.get(document, 1) + 1
+    response.headers["etag"] = etag_of(document)
+    result = {
         "status": "SIMULATED",
         "action": action,
         "payload": payload,
         "scenario": app.state.scenario,
     }
+    if x_command_id:
+        app.state.commands[x_command_id] = result
+    return result
+
+
+DOCUMENT_FIELD = {
+    "post_journal_entry": "BillingDocument",
+    "cancel_billing_document": "BillingDocument",
+    "release_supplier_invoice": "SupplierInvoice",
+}
+
+
+def etag_of(document: str) -> str:
+    return f'W/"{app.state.versions.get(document, 1)}"'
+
+
+@app.get("/mock/documents/{document}/etag")
+async def document_etag(document: str):
+    """ETag vigente: quem vai pedir aprovação lê daqui a versão que está aprovando."""
+    return {"document": document, "etag": etag_of(document)}
+
+
+@app.get("/mock/commands/{command_id}")
+async def find_command(command_id: str):
+    if command_id not in app.state.commands:
+        raise HTTPException(status_code=404, detail="Command was never applied")
+    return app.state.commands[command_id]
+
+
+@app.post("/mock/order-events/{operation}")
+async def order_event(
+    operation: str,
+    payload: dict,
+    x_csrf_token: str | None = Header(None),
+    x_command_id: str = Header(),
+):
+    """Recebe eventos de pedido. Repetir o mesmo ``x-command-id`` devolve o mesmo resultado."""
+    if x_csrf_token != "flowguard-mock-csrf-token":
+        raise HTTPException(status_code=403, detail="Invalid CSRF token")
+    if x_command_id in app.state.commands:
+        return app.state.commands[x_command_id]
+    reference = str(payload.get("external_reference", ""))
+    if not reference or payload.get("schema") != 1:
+        raise HTTPException(status_code=400, detail="Unsupported event payload")
+    number = f"{zlib.crc32(reference.encode()):010d}"
+    if operation in {"order.confirmed.v1", "order.cancelled.v1"}:
+        result = {"SalesOrder": f"5{number}"}
+    elif operation == "order.delivered.v1":
+        result = {
+            "SalesOrder": f"5{number}",
+            "BillingDocument": f"9{number}",
+            "AccountingDocument": "" if "SEM-FI" in reference else f"1{number}",
+        }
+    else:
+        raise HTTPException(status_code=404, detail="Unknown event")
+    app.state.commands[x_command_id] = {**result, "simulated": True}
+    return app.state.commands[x_command_id]

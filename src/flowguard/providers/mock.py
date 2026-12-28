@@ -1,7 +1,15 @@
 from typing import Any
 
 from flowguard.domain.models import CapabilityReport
-from flowguard.providers.base import SapProvider, SapWriteError
+from flowguard.providers.base import (
+    SapOutcomeUnknownError,
+    SapPreconditionError,
+    SapProvider,
+    SapProviderError,
+    SapUnavailableError,
+    SapWriteError,
+    is_specific_etag,
+)
 from flowguard.providers.http import ODataHttpClient
 from flowguard.providers.mappers import (
     billing_document,
@@ -15,8 +23,12 @@ from flowguard.providers.mappers import (
 class MockSapProvider(SapProvider):
     name = "mock"
 
-    def __init__(self, base_url: str, timeout: float = 15) -> None:
-        self.http = ODataHttpClient(base_url, timeout=timeout)
+    def __init__(self, base_url: str, timeout: float = 15, **http_options) -> None:
+        self.http = ODataHttpClient(base_url, timeout=timeout, **http_options)
+
+    @property
+    def circuit_state(self) -> str:
+        return self.http.breaker.state
 
     async def health_check(self) -> bool:
         return await self.http.health()
@@ -69,16 +81,47 @@ class MockSapProvider(SapProvider):
         rows = await self.http.get_collection("/mock/fi/journal-entries", {"$top": 100})
         return [journal_entry(row) for row in rows]
 
-    async def write(self, action: str, payload: dict[str, Any], etag: str | None = None) -> dict:
-        token_response = await self.http.client.get("/mock/csrf", headers={"x-csrf-token": "fetch"})
-        token_response.raise_for_status()
-        token = token_response.headers.get("x-csrf-token")
-        headers = {"x-csrf-token": token or "", "if-match": etag or "*"}
-        response = await self.http.client.post(
-            f"/mock/actions/{action}", json=payload, headers=headers
-        )
-        if response.is_error:
+    async def write(
+        self,
+        action: str,
+        payload: dict[str, Any],
+        etag: str | None = None,
+        *,
+        command_id: str | None = None,
+    ) -> dict:
+        if not is_specific_etag(etag):
+            raise SapPreconditionError("A specific ETag is required for SAP writes")
+        headers = {"if-match": etag, **({"x-command-id": command_id} if command_id else {})}
+        return await self._post(action, f"/mock/actions/{action}", payload, headers)
+
+    async def sync_order(self, operation: str, payload: dict[str, Any], *, command_id: str) -> dict:
+        headers = {"x-command-id": command_id}
+        return await self._post(operation, f"/mock/order-events/{operation}", payload, headers)
+
+    async def _post(self, action: str, path: str, payload: dict, headers: dict) -> dict:
+        token = await self.http.send("GET", "/mock/csrf", headers={"x-csrf-token": "fetch"})
+        headers = {**headers, "x-csrf-token": token.headers.get("x-csrf-token", "")}
+        try:
+            response = await self.http.send("POST", path, json=payload, headers=headers)
+        except SapUnavailableError as error:
+            # 429 and 503 are explicit refusals; 502/504 and dropped connections may hide an effect.
+            if error.sent and error.status_code not in {429, 503}:
+                raise SapOutcomeUnknownError(f"No confirmed result for {action}") from error
+            raise
+        if response.status_code == 412:
+            raise SapPreconditionError(f"The SAP resource changed before {action}")
+        if response.status_code >= 500:
+            raise SapOutcomeUnknownError(f"No confirmed result for {action}")
+        if not response.is_success:
             raise SapWriteError(f"Mock action {action} failed with HTTP {response.status_code}")
+        return response.json()
+
+    async def find_command(self, command_id: str) -> dict | None:
+        response = await self.http.send("GET", f"/mock/commands/{command_id}")
+        if response.status_code == 404:
+            return None
+        if not response.is_success:
+            raise SapProviderError(f"SAP lookup failed with HTTP {response.status_code}")
         return response.json()
 
     async def close(self) -> None:

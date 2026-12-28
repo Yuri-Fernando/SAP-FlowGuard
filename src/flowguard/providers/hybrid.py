@@ -53,9 +53,27 @@ class HybridSapProvider(SapProvider):
     async def list_journal_entries(self):
         return await self.read_provider.list_journal_entries()
 
-    async def write(self, action: str, payload: dict[str, Any], etag: str | None = None) -> dict:
-        result = await self.write_provider.write(action, payload, etag)
+    async def write(
+        self,
+        action: str,
+        payload: dict[str, Any],
+        etag: str | None = None,
+        *,
+        command_id: str | None = None,
+    ) -> dict:
+        result = await self.write_provider.write(action, payload, etag, command_id=command_id)
         return {**result, "routed_by": self.name, "target": self.write_provider.name}
+
+    async def sync_order(self, operation: str, payload: dict[str, Any], *, command_id: str) -> dict:
+        return await self.write_provider.sync_order(operation, payload, command_id=command_id)
+
+    async def find_command(self, command_id: str) -> dict | None:
+        return await self.write_provider.find_command(command_id)
+
+    @property
+    def circuit_state(self) -> str:
+        states = {self.read_provider.circuit_state, self.write_provider.circuit_state}
+        return next((s for s in ("open", "half-open") if s in states), "closed")
 
     async def close(self) -> None:
         await self.read_provider.close()

@@ -14,9 +14,12 @@ class SapSandboxProvider(SapProvider):
 
     name = "sap-sandbox"
 
-    def __init__(self, base_url: str, api_key: str, timeout: float = 15) -> None:
+    def __init__(self, base_url: str, api_key: str, timeout: float = 15, **http_options) -> None:
         self.http = ODataHttpClient(
-            base_url, headers={"APIKey": api_key, "Accept": "application/json"}, timeout=timeout
+            base_url,
+            headers={"APIKey": api_key, "Accept": "application/json"},
+            timeout=timeout,
+            **http_options,
         )
 
     async def health_check(self) -> bool:
@@ -69,6 +72,10 @@ class SapSandboxProvider(SapProvider):
 
     async def list_journal_entries(self):
         return []
+
+    @property
+    def circuit_state(self) -> str:
+        return self.http.breaker.state
 
     async def close(self) -> None:
         await self.http.close()

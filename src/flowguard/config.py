@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -30,6 +30,35 @@ class Settings(BaseSettings):
     demo_scenario: str = "billing_without_fi"
     request_timeout_seconds: float = 15.0
     log_level: str = "INFO"
+
+    environment: Literal["local", "ci", "production"] = "production"
+    database_auto_migrate: bool = False
+    # Identity: any OIDC provider that publishes a JWKS. Without it, every token is refused.
+    auth_issuer: str = "https://issuer.invalid/"
+    auth_audience: str = "sap-flowguard"
+    auth_jwks_url: str | None = None
+    # Demo identity: in-memory key and synthetic personas. Refused outside "local" and "ci".
+    demo_auth: bool = False
+    # Keeps the v0.1 unauthenticated reads and /runs for local n8n. Never covers approvals/writes.
+    legacy_anonymous_access: bool = False
+
+    approval_ttl_hours: int = 24
+    idempotency_ttl_hours: int = 24
+    idempotency_lease_seconds: int = 120
+    max_request_bytes: int = 256_000
+    rate_limit_per_minute: int = 600
+    cors_origins: str = ""
+    worker_max_attempts: int = 5
+    worker_lease_seconds: int = 60
+    quality_report_path: str = "docs/evidence/quality.json"
+
+    @model_validator(mode="after")
+    def refuse_demo_shortcuts_in_production(self) -> "Settings":
+        if self.environment == "production" and (self.demo_auth or self.legacy_anonymous_access):
+            raise ValueError(
+                "DEMO_AUTH and LEGACY_ANONYMOUS_ACCESS require ENVIRONMENT=local or ci"
+            )
+        return self
 
 
 @lru_cache

@@ -1,3 +1,5 @@
+from collections.abc import Callable
+
 from flowguard.config import Settings
 from flowguard.providers.base import SapProvider
 from flowguard.providers.hybrid import HybridSapProvider
@@ -5,8 +7,12 @@ from flowguard.providers.mock import MockSapProvider
 from flowguard.providers.sandbox import SapSandboxProvider
 
 
-def create_provider(settings: Settings) -> SapProvider:
-    mock = MockSapProvider(settings.sap_mock_base_url, settings.request_timeout_seconds)
+def create_provider(
+    settings: Settings, observe: Callable[[str, int | None, float], None] | None = None
+) -> SapProvider:
+    mock = MockSapProvider(
+        settings.sap_mock_base_url, settings.request_timeout_seconds, observe=observe
+    )
     if settings.sap_mode == "mock":
         return mock
 
@@ -17,6 +23,7 @@ def create_provider(settings: Settings) -> SapProvider:
             settings.sap_sandbox_base_url,
             settings.sap_api_key.get_secret_value(),
             settings.request_timeout_seconds,
+            observe=observe,
         )
         return HybridSapProvider(sandbox, mock) if settings.sap_mode == "hybrid" else sandbox
 
