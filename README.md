@@ -286,7 +286,7 @@ Linha do tempo completa em [`failure_drills.json`](docs/evidence/failure_drills.
 
 <p align="center">
   <a href="docs/assets/portal-overview.png"><img src="docs/assets/portal-overview.png" width="820" alt="Visão geral com pedidos, valor em risco e funil"></a><br>
-  <sub>Visão geral da rede, com dados sintéticos</sub>
+  <sub>Visão geral da rede, com dados sintéticos. O pico de pedidos no último dia vem do ensaio de carga; o de incidentes, da primeira detecção</sub>
 </p>
 
 | | |
