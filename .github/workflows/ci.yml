@@ -7,9 +7,25 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  test:
+  python:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://postgres:test@127.0.0.1:5432/postgres
+      # Sem banco, os testes de integração falham em vez de serem pulados.
+      REQUIRE_POSTGRES: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -18,11 +34,70 @@ jobs:
           cache: pip
       - run: python -m pip install -e ".[dev]"
       - run: python -m ruff check .
-      - run: python -m pytest
+      - run: >-
+          python -m pytest --cov=src/flowguard --cov=apps/api --cov-branch
+          --cov-report=term --cov-fail-under=80
       - run: python scripts/validate_workflows.py
+      - name: Vulnerabilidades conhecidas nas dependências Python
+        run: pipx run pip-audit --desc off .
 
-  docker:
+  web:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/dealer-web
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t sap-flowguard:ci .
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/dealer-web/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm audit --audit-level=high
+
+  stack:
+    # A mesma stack do README: portal no navegador e três ensaios de falha.
+    runs-on: ubuntu-latest
+    env:
+      WORKER_LEASE_SECONDS: "10"
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build -d --wait --wait-timeout 300 flowguard-api worker
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/dealer-web/package-lock.json
+      - run: npm ci && npx playwright install --with-deps chromium && npm run e2e
+        working-directory: apps/dealer-web
+      - run: pip install httpx && python scripts/failure_drills.py
+      - if: failure()
+        run: docker compose logs --tail 200
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stack-evidence
+          path: |
+            apps/dealer-web/test-results
+            apps/dealer-web/playwright-report
+            docs/evidence/failure_drills.json
+
+  terraform:
+    # Sem credencial e sem apply: formato, validação e plano com provedor simulado.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infrastructure/aws
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.15.8"
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false -input=false
+      - run: terraform validate
+      - run: terraform test

@@ -114,7 +114,9 @@ def sap_down(stack: Stack) -> dict:
     synced = [j for j in stack.jobs(orders) if j["status"] == "SUCCEEDED"]
     incidents = stack.get(f"/incidents?dealer_id={stack.dealer}&limit=100")["items"]
     opened = any(i["title"].endswith("SAP_503") and i["status"] == "OPEN" for i in incidents)
-    drill.note(f"Fila com {health()['queue']['integration_backlog']} jobs, nenhum concluído")
+    drill.note(
+        f"{health()['queue']['integration_backlog']} jobs esperando, {len(synced)} concluídos"
+    )
     stack.sap.delete("/mock/faults").raise_for_status()
     drill.note("Falha removida")
     drill.until("Todos os 6 pedidos concluídos sem ação humana",
