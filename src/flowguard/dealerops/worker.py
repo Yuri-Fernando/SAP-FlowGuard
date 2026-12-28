@@ -21,7 +21,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Protocol
 from uuid import uuid4
 
-from sqlalchemy import and_, delete, or_, select, update
+from sqlalchemy import and_, delete, or_, select, true, update
 from sqlalchemy.dialects.postgresql import insert
 
 from flowguard import sanitize
@@ -145,17 +145,18 @@ class Worker:
 
     # --- fila -> SAP ------------------------------------------------------------------------
 
-    def claim(self) -> ClaimedJob | None:
+    def claim(self, event_id: str | None = None) -> ClaimedJob | None:
         now = datetime.now(UTC)
         due = and_(
             IntegrationJob.status.in_(("PENDING", "RETRY", "UNKNOWN")),
             IntegrationJob.next_attempt_at <= now,
         )
         abandoned = and_(IntegrationJob.status == "IN_PROGRESS", IntegrationJob.lease_until < now)
+        chosen = IntegrationJob.event_id == event_id if event_id else true()
         with self.repository.session() as session, session.begin():
             job = session.scalars(
                 select(IntegrationJob)
-                .where(or_(due, abandoned))
+                .where(or_(due, abandoned), chosen)
                 .order_by(IntegrationJob.next_attempt_at)
                 .limit(1)
                 .with_for_update(skip_locked=True)
@@ -171,8 +172,9 @@ class Worker:
                 job.payload, job.correlation_id, job.attempts, may_have_run,
             )  # fmt: skip
 
-    async def process_one(self) -> str | None:
-        job = self.claim()
+    async def process_one(self, event_id: str | None = None) -> str | None:
+        """Processa o próximo job vencido, ou só o do evento informado."""
+        job = self.claim(event_id)
         if job is None:
             return None
         try:
@@ -298,6 +300,8 @@ class Worker:
         outcome: dict[str, int] = {}
         while self.publish():
             pass
+        if not isinstance(self.transport, LocalQueue):
+            return outcome  # a fila é externa: este processo só publica
         for _ in range(limit):
             status = await self.process_one()
             if status is None:
@@ -342,7 +346,12 @@ async def main() -> None:
     logging.basicConfig(level=settings.log_level)
     repository = Repository(settings.database_url)
     provider = create_provider(settings, repository.record_call)
-    worker = Worker(repository, provider, settings)
+    transport = None
+    if settings.sqs_queue_url:
+        from flowguard.dealerops.sqs import SqsTransport
+
+        transport = SqsTransport(settings.sqs_queue_url)
+    worker = Worker(repository, provider, settings, transport)
     try:
         if arguments.once:
             log.info("drained: %s", await worker.drain())

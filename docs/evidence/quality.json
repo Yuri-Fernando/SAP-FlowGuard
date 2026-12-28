@@ -1,0 +1,58 @@
+{
+  "status": "PASS",
+  "generated_at": "2026-12-28T19:45:54+00:00",
+  "commit": "5b716e3204650dc22e8f37e7442582a39102e614",
+  "uncommitted_changes": false,
+  "coverage": {
+    "lines_percent": 90.5,
+    "branches_percent": 77.5,
+    "scope": "src/flowguard e apps/api, testes Python",
+    "security_modules": {
+      "security.py": 98.0,
+      "sanitize.py": 95.5,
+      "services.py": 88.8
+    }
+  },
+  "suites": [
+    {
+      "name": "Unidade",
+      "status": "PASS",
+      "tests": 81,
+      "failures": 0,
+      "seconds": 3.8,
+      "command": "python -m pytest tests/unit -q -p no:cacheprovider"
+    },
+    {
+      "name": "Escrita protegida (PostgreSQL)",
+      "status": "PASS",
+      "tests": 18,
+      "failures": 0,
+      "seconds": 25.8,
+      "command": "python -m pytest tests/integration/test_writeback.py -q -p no:cacheprovider"
+    },
+    {
+      "name": "DealerOps (PostgreSQL)",
+      "status": "PASS",
+      "tests": 50,
+      "failures": 0,
+      "seconds": 49.0,
+      "command": "python -m pytest tests/integration/test_dealerops.py -q -p no:cacheprovider"
+    },
+    {
+      "name": "Portal, unidade",
+      "status": "PASS",
+      "tests": 5,
+      "failures": 0,
+      "seconds": 0.0,
+      "command": "npx vitest run --outputFile=C:\\Users\\Yuri_\\AppData\\Local\\Temp\\tmpagblrub2\\web.xml"
+    },
+    {
+      "name": "Portal, ponta a ponta",
+      "status": "PASS",
+      "tests": 9,
+      "failures": 0,
+      "seconds": 9.8,
+      "command": "npx playwright test portal"
+    }
+  ]
+}

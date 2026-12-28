@@ -1,0 +1,33 @@
+{
+  "generated_at": "2026-12-28T19:42:34.511Z",
+  "commit": "5b716e3204650dc22e8f37e7442582a39102e614",
+  "environment": "docker compose local, SAP simulado, dados sintéticos",
+  "status": "PASS",
+  "failed_thresholds": [],
+  "requests": 1565,
+  "requests_per_second": 38.7,
+  "dropped_iterations": 0,
+  "scenarios": [
+    {
+      "name": "list",
+      "median_ms": 8.7,
+      "p95_ms": 18.5,
+      "max_ms": 133,
+      "failed_rate": 0
+    },
+    {
+      "name": "overview",
+      "median_ms": 27,
+      "p95_ms": 32.9,
+      "max_ms": 126.7,
+      "failed_rate": null
+    },
+    {
+      "name": "write",
+      "median_ms": 59.6,
+      "p95_ms": 108.7,
+      "max_ms": 601.9,
+      "failed_rate": 0
+    }
+  ]
+}

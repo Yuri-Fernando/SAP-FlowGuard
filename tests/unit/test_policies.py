@@ -154,3 +154,20 @@ def test_demo_shortcuts_refuse_to_start_in_production(shortcut):
     with pytest.raises(ValidationError, match="ENVIRONMENT"):
         Settings(_env_file=None, **{shortcut: True})
     assert getattr(Settings(_env_file=None, environment="local", **{shortcut: True}), shortcut)
+
+
+def test_command_dealer_is_the_only_one_or_must_be_named():
+    single = Principal("ana", {"d1": frozenset({"OPERATOR"})})
+    assert single.tenant(None) == single.tenant("d1") == "d1"
+    with pytest.raises(NotFound):
+        single.tenant("d2")
+    for grants in ({"d1": frozenset({"OPERATOR"}), "d2": frozenset({"VIEWER"})},
+                   {None: frozenset({"ADMIN"})}):  # fmt: skip
+        with pytest.raises(Invalid):
+            Principal("ana", grants).tenant(None)
+
+
+def test_without_identity_provider_every_token_is_refused():
+    verifier = TokenVerifier(audience="a", issuer="i", jwks_url=None, demo=None)
+    with pytest.raises(Unauthenticated):
+        verifier.subject("Bearer a.b.c")

@@ -84,6 +84,7 @@ def sap():
     sap_app.state.faults.clear()
     sap_app.state.commands.clear()
     sap_app.state.versions.clear()
+    sap_app.state.order_effects.clear()
     sap_app.state.scenario = "normal"
     return sap_app.state
 

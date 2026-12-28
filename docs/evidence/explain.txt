@@ -1,0 +1,80 @@
+PostgreSQL 16.15
+flowguard_orders: 1600 linhas
+flowguard_jobs: 2890 linhas
+flowguard_deliveries: 1462 linhas
+
+## Lista de pedidos de uma concessionária, primeira página
+Limit  (cost=40.84..40.91 rows=26 width=119) (actual time=0.206..0.209 rows=26 loops=1)
+  Buffers: shared hit=42
+  InitPlan 1 (returns $0)
+    ->  Seq Scan on flowguard_dealers  (cost=0.00..1.23 rows=1 width=16) (actual time=0.015..0.017 rows=1 loops=1)
+          Filter: ((code)::text = 'D001'::text)
+          Rows Removed by Filter: 17
+          Buffers: shared hit=1
+  ->  Sort  (cost=39.62..39.84 rows=89 width=119) (actual time=0.205..0.206 rows=26 loops=1)
+        Sort Key: flowguard_orders.requested_at DESC, flowguard_orders.id DESC
+        Sort Method: top-N heapsort  Memory: 35kB
+        Buffers: shared hit=42
+        ->  Bitmap Heap Scan on flowguard_orders  (cost=4.97..37.08 rows=89 width=119) (actual time=0.060..0.112 rows=262 loops=1)
+              Recheck Cond: (dealer_id = $0)
+              Heap Blocks: exact=31
+              Buffers: shared hit=36
+              ->  Bitmap Index Scan on uq_flowguard_orders_dealer_id_external_reference  (cost=0.00..4.95 rows=89 width=0) (actual time=0.053..0.053 rows=262 loops=1)
+                    Index Cond: (dealer_id = $0)
+                    Buffers: shared hit=5
+Planning:
+  Buffers: shared hit=107
+Planning Time: 0.739 ms
+Execution Time: 0.262 ms
+
+## Lista de pedidos de todas as concessionárias, primeira página
+Limit  (cost=0.28..3.40 rows=26 width=119) (actual time=0.027..0.049 rows=26 loops=1)
+  Buffers: shared hit=28
+  ->  Index Scan Backward using ix_flowguard_orders_cursor on flowguard_orders  (cost=0.28..192.27 rows=1600 width=119) (actual time=0.026..0.046 rows=26 loops=1)
+        Buffers: shared hit=28
+Planning Time: 0.070 ms
+Execution Time: 0.068 ms
+
+## Próximo job da fila
+Limit  (cost=21.20..21.21 rows=1 width=398) (actual time=0.056..0.057 rows=0 loops=1)
+  Buffers: shared hit=11
+  ->  LockRows  (cost=21.20..21.21 rows=1 width=398) (actual time=0.055..0.055 rows=0 loops=1)
+        Buffers: shared hit=11
+        ->  Sort  (cost=21.20..21.20 rows=1 width=398) (actual time=0.054..0.055 rows=0 loops=1)
+              Sort Key: next_attempt_at
+              Sort Method: quicksort  Memory: 25kB
+              Buffers: shared hit=11
+              ->  Bitmap Heap Scan on flowguard_jobs  (cost=17.16..21.19 rows=1 width=398) (actual time=0.046..0.047 rows=0 loops=1)
+                    Recheck Cond: ((((status)::text = ANY ('{PENDING,RETRY,UNKNOWN}'::text[])) AND (next_attempt_at <= now())) OR ((status)::text = 'IN_PROGRESS'::text))
+                    Filter: ((((status)::text = ANY ('{PENDING,RETRY,UNKNOWN}'::text[])) AND (next_attempt_at <= now())) OR (((status)::text = 'IN_PROGRESS'::text) AND (lease_until < now())))
+                    Buffers: shared hit=11
+                    ->  BitmapOr  (cost=17.16..17.16 rows=1 width=0) (actual time=0.045..0.045 rows=0 loops=1)
+                          Buffers: shared hit=11
+                          ->  Bitmap Index Scan on ix_flowguard_jobs_due  (cost=0.00..12.87 rows=1 width=0) (actual time=0.043..0.043 rows=0 loops=1)
+                                Index Cond: (((status)::text = ANY ('{PENDING,RETRY,UNKNOWN}'::text[])) AND (next_attempt_at <= now()))
+                                Buffers: shared hit=9
+                          ->  Bitmap Index Scan on ix_flowguard_jobs_due  (cost=0.00..4.29 rows=1 width=0) (actual time=0.001..0.001 rows=0 loops=1)
+                                Index Cond: ((status)::text = 'IN_PROGRESS'::text)
+                                Buffers: shared hit=2
+Planning:
+  Buffers: shared hit=114
+Planning Time: 0.924 ms
+Execution Time: 0.149 ms
+
+## Entregas atrasadas (DO003)
+Hash Join  (cost=46.71..100.61 rows=90 width=16) (actual time=0.199..0.410 rows=90 loops=1)
+  Hash Cond: (o.id = d.order_id)
+  Buffers: shared hit=51
+  ->  Seq Scan on flowguard_orders o  (cost=0.00..47.00 rows=1600 width=16) (actual time=0.004..0.097 rows=1600 loops=1)
+        Buffers: shared hit=31
+  ->  Hash  (cost=45.59..45.59 rows=90 width=16) (actual time=0.180..0.180 rows=90 loops=1)
+        Buckets: 1024  Batches: 1  Memory Usage: 13kB
+        Buffers: shared hit=20
+        ->  Seq Scan on flowguard_deliveries d  (cost=0.00..45.59 rows=90 width=16) (actual time=0.009..0.159 rows=90 loops=1)
+              Filter: (((status)::text = ANY ('{PLANNED,SHIPPED}'::text[])) AND (planned_at < now()))
+              Rows Removed by Filter: 1372
+              Buffers: shared hit=20
+Planning:
+  Buffers: shared hit=46
+Planning Time: 0.534 ms
+Execution Time: 0.437 ms

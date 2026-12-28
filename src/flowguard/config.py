@@ -51,6 +51,8 @@ class Settings(BaseSettings):
     # Com espera dobrada a cada falha, 8 tentativas cobrem perto de 3 minutos de SAP fora.
     worker_max_attempts: int = 8
     worker_lease_seconds: int = 60
+    # Optional: publish the outbox to SQS instead of the local queue. Needs the "aws" extra.
+    sqs_queue_url: str | None = None
     quality_report_path: str = "docs/evidence/quality.json"
 
     @model_validator(mode="after")

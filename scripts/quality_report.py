@@ -52,7 +52,7 @@ class Suite:
         shown = " ".join(
             Path(self.command[0]).stem if i == 0 else c
             for i, c in enumerate(self.command)
-            if "junit" not in c and "cov" not in c
+            if not any(x in c for x in ("junit", "cov", "output"))
         )  # noqa: E501
         row = {
             "name": self.name,
@@ -111,6 +111,7 @@ def main() -> None:
         suites = [
             pytest("Unidade", "tests/unit", "unit"),
             pytest("Escrita protegida (PostgreSQL)", f"{tests}/test_writeback.py", "write", db),
+            pytest("Consumidor SQS (PostgreSQL)", f"{tests}/test_sqs.py", "sqs", db),
             pytest("DealerOps (PostgreSQL)", f"{tests}/test_dealerops.py", "ops", db),
             Suite("Portal, unidade", vitest, WEB, work / "web.xml"),
             Suite("Portal, ponta a ponta", PORTAL, WEB, e2e, "PORTAL_URL"),

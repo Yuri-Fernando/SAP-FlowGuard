@@ -303,3 +303,51 @@ def test_audit_chain_is_valid_under_concurrency_and_detects_tampering(repository
         session.execute(update(AuditRow).where(AuditRow.event_id == middle).values(actor="outro"))
     broken = repository.verify_audit(None)
     assert not broken["valid"] and broken["broken_at"] == middle
+
+
+def test_refusals_around_approval_and_reconciliation(client, sap, invoice, approve, write):
+    """Cada portão responde o motivo certo, e nenhum deles chama o SAP."""
+    ana, bia = client.login("ana"), client.login("bia")
+    command = invoice()
+    unknown = {**command, "action": "delete_everything"}
+    assert client.post("/api/v1/approvals", json=unknown, headers=ana).status_code == 403
+    missing = f"/api/v1/approvals/{uuid4()}/decision"
+    assert client.post(missing, json={"decision": "APPROVE"}, headers=bia).status_code == 404
+
+    approval = approve(command)
+    again = f"/api/v1/approvals/{approval}/decision"
+    assert client.post(again, json={"decision": "REJECT"}, headers=bia).status_code == 409
+    assert not sap.commands
+
+    path = "/api/v1/writebacks/{}/reconcile"
+    assert client.post(path.format("never-used"), headers=ana).status_code == 404
+    assert write(command, "key-reconcile", approval).status_code == 200
+    known = client.post(path.format("key-reconcile"), headers=ana).json()
+    assert known["state"] == "COMPLETED" and len(sap.commands) == 1
+
+
+def test_reconcile_waits_for_the_lease_and_survives_sap_down(
+    client, repository, sap, invoice, approve, write
+):
+    from mock_sap.main import Fault
+
+    ana, path = client.login("ana"), "/api/v1/writebacks/key-lease/reconcile"
+    command = invoice()
+    sap.faults.append(Fault(status=504, path="/mock/actions", apply_first=True))
+    assert write(command, "key-lease", approve(command)).status_code == 504
+
+    def set_state(state: str, lease: timedelta) -> None:
+        with repository.session() as session, session.begin():
+            values = {"state": state, "lease_until": datetime.now(timezone.utc) + lease}
+            session.execute(
+                update(CommandRow).where(CommandRow.idempotency_key == "key-lease").values(**values)
+            )
+
+    set_state("IN_PROGRESS", timedelta(minutes=1))
+    assert client.post(path, headers=ana).status_code == 409  # ainda pode estar rodando
+    set_state("UNKNOWN", -timedelta(minutes=1))
+    sap.faults.append(Fault(status=503, path="/mock/commands", count=50))
+    assert client.post(path, headers=ana).status_code == 503  # sem resposta, continua incerto
+    sap.faults.clear()
+    assert client.post(path, headers=ana).json()["state"] == "COMPLETED"
+    assert len(sap.commands) == 1
