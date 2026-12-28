@@ -44,6 +44,8 @@ Nenhuma decisão financeira é tomada por inteligência artificial. O projeto in
 
 ## 🧭 Origem do Projeto
 
+O projeto partiu de uma definição técnica escrita antes do código e mantida no repositório ([`SAP_FlowGuard_Definicao_Completa_Programa_2026-10-02.txt`](SAP_FlowGuard_Definicao_Completa_Programa_2026-10-02.txt)).
+
 A v0.1 (outubro de 2026) tinha monitores O2C, P2P e FI, um SAP simulado e uma escrita que se dizia protegida. Antes de ampliar, a v0.2 começou por uma auditoria: um script tentou quebrar cada proteção da v0.1. Várias quebraram ([saída completa](docs/audit/baseline_defects.txt)).
 
 1. Cinco chamadas simultâneas com a mesma chave de idempotência gravaram cinco vezes.
@@ -191,6 +193,16 @@ Detectar de novo não duplica a exceção. Quando o problema some dos dados, ela
 
 ---
 
+### SAP simulado: cenários e falhas
+
+O [`mock_sap/`](mock_sap) reproduz paginação OData V2 (`d.results`/`__next`) e V4 (`value`/`@odata.nextLink`), token CSRF e ETag com `If-Match`. Treze cenários trocam em execução (`POST /mock/scenario/{nome}`):
+
+`normal` · `blocked_invoice` · `duplicate_invoice` · `billing_without_fi` · `po_price_variance` · `quantity_variance` · `late_billing` · `duplicate_journal` · `cross_module_reference_break` · `api_timeout` · `odata_pagination` · `csrf_failure` · `etag_conflict`
+
+Falhas avulsas são programadas em `POST /mock/faults`: código HTTP, quantidade de chamadas, atraso, `Retry-After` e a opção de gravar o efeito e perder só a resposta. Os cabeçalhos `x-mock-error` e `x-mock-latency-ms` afetam uma chamada.
+
+---
+
 ## 🧠 Verificação / Modelagem
 
 | Camada | O que prova | Resultado |
@@ -309,16 +321,19 @@ Linha do tempo completa em [`failure_drills.json`](docs/evidence/failure_drills.
 
 ## 🔭 Visão de Longo Prazo
 
-```text
-regras sobre SAP simulado            (v0.1)
-   ↓
-escrita segura, operação e portal    (v0.2, esta versão)
-   ↓
-leitura contínua na sandbox pública
-   ↓
-testes de contrato por API do SAP
-   ↓
-escrita controlada em ambiente de homologação de um cliente
+```mermaid
+flowchart TB
+    subgraph R1[" "]
+        direction LR
+        r10["v0.1 — regras sobre SAP simulado"] --> r11["v0.2 — escrita segura, operação e portal (AQUI)"] --> r12["Leitura contínua na sandbox pública"]
+    end
+    subgraph R2[" "]
+        direction LR
+        r20["Testes de contrato por API do SAP"] --> r21["Escrita controlada em homologação de um cliente"]
+    end
+    R1 --> R2
+    style R1 fill:none,stroke:none
+    style R2 fill:none,stroke:none
 ```
 
 ---
@@ -428,28 +443,33 @@ A escrita vem desligada. Para experimentar contra o SAP simulado, copie `.env.ex
 ## 📁 Estrutura do repositório
 
 ```text
-apps/
-  api/            API FastAPI: rotas, limites, métricas e erros
-  dealer-web/     portal React, testes de unidade e ponta a ponta
-  dashboard/      painel da v0.1 e monitor do n8n
-src/flowguard/
-  dealerops/      pedidos, worker, incidentes, assistente, métricas, dados sintéticos
-  providers/      cliente OData e modos SAP
-  rules/          regras O2C, P2P e FI
-  services.py     aprovação e escrita protegida
-  security.py     token, papéis e escopo
-migrations/       esquema versionado, adota bancos da v0.1
-mock_sap/         SAP simulado com injeção de falhas
-demo/             manifesto da carga e gabarito dos problemas plantados
-docs/             ADRs, RCAs, runbooks, contrato OpenAPI e evidências
-infrastructure/   Terraform da fila na AWS, nunca aplicado
-n8n/              workflows inativos e sem credenciais
-scripts/          relatórios, ensaios de falha e validações
-tests/            unidade, integração e carga
-output/           notebook de ponta a ponta da v0.1
+SAP-FlowGuard/
+├── apps/
+│   ├── api/                   # API FastAPI: rotas, limites, métricas e erros
+│   ├── dealer-web/            # portal React, testes de unidade e ponta a ponta
+│   └── dashboard/             # painel da v0.1 e monitor do n8n
+├── src/flowguard/
+│   ├── dealerops/             # pedidos, worker, incidentes, assistente, dados sintéticos
+│   ├── providers/             # cliente OData, circuito e modos SAP
+│   ├── rules/                 # regras O2C, P2P e FI
+│   ├── services.py            # aprovação e escrita protegida
+│   └── security.py            # token, papéis e escopo por concessionária
+├── migrations/                # esquema versionado, adota bancos da v0.1
+├── mock_sap/                  # SAP simulado com cenários e injeção de falhas
+├── demo/                      # manifesto da carga e gabarito dos problemas plantados
+├── infrastructure/aws/        # Terraform da fila, nunca aplicado
+├── n8n/                       # workflows inativos e modelo de credenciais, sem valores
+├── sql/postgres/              # criação do schema flowguard
+├── scripts/                   # relatórios, ensaios de falha e validações
+├── tests/                     # unidade, integração e carga
+├── docs/                      # ADRs, RCAs, runbooks, contrato OpenAPI e evidências
+├── output/jupyter-notebook/   # notebook de ponta a ponta da v0.1
+├── .github/workflows/         # CI
+├── SAP_FlowGuard_Definicao_Completa_Programa_2026-10-02.txt  # definição técnica da v0.1
+└── docker-compose*.yml · Dockerfile · Makefile · pyproject.toml · ruff.toml · LICENSE
 ```
 
-Não são versionados: `.env`, `node_modules`, o build do portal e bancos locais.
+Não versionado (ver [`.gitignore`](.gitignore)): `.env`, `node_modules`, o build do portal, bancos locais, volumes do Docker e caches.
 
 ---
 
@@ -503,6 +523,8 @@ Peça de portfólio, sem afiliação com a SAP ou com qualquer fabricante ou red
 | Projeto | Relação |
 |---|---|
 | [RealTime-ML-Inference-Lab](https://github.com/Yuri-Fernando/RealTime-ML-Inference-Lab) | Mesma preocupação com falha, carga e evidência, aplicada a inferência de modelos |
+| [ThemisAI](https://github.com/Yuri-Fernando/ThemisAI) | governança e trilha de auditoria aplicadas a IA; mesma filosofia de decisão auditável |
+| [IFRS17_Risk](https://github.com/Yuri-Fernando/IFRS17_Risk) | outro projeto do portfólio no domínio financeiro/contábil |
 
 ---
 
