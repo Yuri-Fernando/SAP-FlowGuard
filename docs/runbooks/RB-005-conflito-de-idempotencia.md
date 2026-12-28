@@ -1,6 +1,6 @@
-# RB-005 · Conflito de chave de idempotência (HTTP 409)
+# RB-005 · Conflito de chave de idempotência (HTTP 409 ou 504)
 
-**Sinais.** Resposta 409 em pedido ou escrita; repetição do mesmo `Idempotency-Key`.
+**Sinais.** Resposta 409 ou 504 em pedido ou escrita; repetição do mesmo `Idempotency-Key`.
 
 **Impacto.** O comando novo não foi executado. O anterior continua valendo.
 
@@ -11,7 +11,7 @@ O texto do erro diz qual é o caso:
 |---|---|---|
 | Chave usada com outro conteúdo | O cliente reaproveitou a chave | Gerar uma chave nova para o comando novo |
 | Comando em andamento | A primeira chamada ainda não terminou | Esperar e repetir a mesma chamada |
-| Resultado incerto | O SAP não respondeu a tempo | `POST /api/v1/writebacks/{chave}/reconcile` |
+| Resultado incerto (HTTP 504) | O SAP não respondeu a tempo | `POST /api/v1/writebacks/{chave}/reconcile` |
 
 ## Mitigação
 - Nunca apague a linha da chave para liberar o comando. Isso remove a única proteção contra a escrita dupla.

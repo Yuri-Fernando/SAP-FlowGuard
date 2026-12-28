@@ -141,9 +141,9 @@ def _legacy_routes(app: FastAPI) -> None:
                     .group_by(Incident.severity)
                 ).all()
             )
+            beats = workers(session)
         for severity in ("LOW", "MEDIUM", "HIGH", "CRITICAL"):
             found.incidents.labels(severity).set(open_now.get(severity, 0))
-            beats = workers(session)
         found.circuit.set(beats["circuit"] == "open")
         found.workers.set(beats["alive"])
         return Response(found.render(), media_type="text/plain; version=0.0.4")

@@ -1,41 +1,49 @@
 {
   "status": "PASS",
-  "generated_at": "2026-12-28T19:45:54+00:00",
-  "commit": "5b716e3204650dc22e8f37e7442582a39102e614",
+  "generated_at": "2026-12-28T20:02:09+00:00",
+  "commit": "2ac1aa68e744b332fc5681cc012d637f067aa44e",
   "uncommitted_changes": false,
   "coverage": {
-    "lines_percent": 90.5,
-    "branches_percent": 77.5,
+    "lines_percent": 90.4,
+    "branches_percent": 78.3,
     "scope": "src/flowguard e apps/api, testes Python",
     "security_modules": {
       "security.py": 98.0,
       "sanitize.py": 95.5,
-      "services.py": 88.8
+      "services.py": 93.3
     }
   },
   "suites": [
     {
       "name": "Unidade",
       "status": "PASS",
-      "tests": 81,
+      "tests": 83,
       "failures": 0,
-      "seconds": 3.8,
+      "seconds": 4.3,
       "command": "python -m pytest tests/unit -q -p no:cacheprovider"
     },
     {
       "name": "Escrita protegida (PostgreSQL)",
       "status": "PASS",
-      "tests": 18,
+      "tests": 20,
       "failures": 0,
-      "seconds": 25.8,
+      "seconds": 30.3,
       "command": "python -m pytest tests/integration/test_writeback.py -q -p no:cacheprovider"
+    },
+    {
+      "name": "Consumidor SQS (PostgreSQL)",
+      "status": "PASS",
+      "tests": 4,
+      "failures": 0,
+      "seconds": 18.6,
+      "command": "python -m pytest tests/integration/test_sqs.py -q -p no:cacheprovider"
     },
     {
       "name": "DealerOps (PostgreSQL)",
       "status": "PASS",
       "tests": 50,
       "failures": 0,
-      "seconds": 49.0,
+      "seconds": 52.4,
       "command": "python -m pytest tests/integration/test_dealerops.py -q -p no:cacheprovider"
     },
     {
@@ -44,14 +52,14 @@
       "tests": 5,
       "failures": 0,
       "seconds": 0.0,
-      "command": "npx vitest run --outputFile=C:\\Users\\Yuri_\\AppData\\Local\\Temp\\tmpagblrub2\\web.xml"
+      "command": "npx vitest run"
     },
     {
       "name": "Portal, ponta a ponta",
       "status": "PASS",
       "tests": 9,
       "failures": 0,
-      "seconds": 9.8,
+      "seconds": 15.8,
       "command": "npx playwright test portal"
     }
   ]
