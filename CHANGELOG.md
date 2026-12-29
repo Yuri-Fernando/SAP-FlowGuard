@@ -1,5 +1,30 @@
 # Mudanças
 
+## 0.3.0 · 2026-12-29
+
+### Corrigido
+- Banco fora respondia 500 nas rotas de dados. Agora é 503 com `Retry-After`.
+- Datas saíam no fuso da sessão do banco. Agora sempre em UTC.
+- Ao assumir o papel do RLS, as tabelas sumiam quando ficavam num schema com o nome do usuário, como no Compose. Achado antes de a versão sair ([RCA-004](docs/rca/RCA-004-tabelas-sumiram-com-rls.md)).
+- O SAP simulado não devolvia `CancelledBillingDocument`. Quem apontou foi o verificador de contrato.
+- Dois testes dependiam de máquina rápida ([RCA-005](docs/rca/RCA-005-testes-que-pediam-maquina-rapida.md)).
+
+### Acrescentado
+- Row-Level Security como segunda barreira entre concessionárias.
+- Limite de requisições somado entre réplicas, no Redis.
+- OpenTelemetry da API ao SAP, passando pela fila.
+- Perfil `observability`: coletor, Jaeger, Prometheus, Alertmanager, Grafana e oito alertas, com ensaio que confere a entrega.
+- Perfil `chaos`: falhas repetíveis no SAP simulado.
+- Limpeza manual de jobs, eventos, chamadas e comandos vencidos.
+- Verificador de contrato do SAP, só leitura, e [plano de teste](docs/plans/sap-sandbox-e-real.md) para SAP Sandbox e SAP real.
+- Entrega dos resultados de teste ao QualityFabric, com conferência de commit e SHA-256.
+- CI: mypy, gitleaks, quebra de contrato OpenAPI, SBOM, vulnerabilidades da imagem, ensaio de alertas e medição de qualidade e carga em runner limpo.
+- `scripts/bootstrap.sh` e `bootstrap.ps1`, ADRs 010 a 012, RB-009, RCA-004 e RCA-005.
+
+### Mudou
+- O Redis, antes sem uso, passou a guardar os contadores do limite.
+- `quality_report.py` mede nove suítes e grava JUnit, cobertura e manifesto em `artifacts/`.
+
 ## 0.2.0 · 2026-12-28
 
 ### Corrigido

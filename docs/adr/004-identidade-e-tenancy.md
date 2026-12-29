@@ -15,7 +15,7 @@ A v0.1 não tinha autenticação: quem chamava informava o próprio nome no corp
 
 ## Alternativas
 - **Papéis no token.** Revogar só valeria quando o token expirasse.
-- **Row-Level Security do PostgreSQL.** Seria uma segunda barreira útil. Não foi feita; as chaves compostas e os testes entre concessionárias cobrem a primeira versão.
+- **Row-Level Security do PostgreSQL.** Seria uma segunda barreira útil. Ficou de fora na 0.2.0 e entrou na 0.3.0: ver [ADR-010](010-rls-segunda-barreira.md).
 
 ## Consequências
 Cada requisição faz uma consulta a mais. Na carga medida, a listagem ficou em 19,3 ms no p95 com essa consulta incluída.

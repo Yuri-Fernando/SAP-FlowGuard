@@ -13,14 +13,19 @@ São metas de projeto. Não houve operação contínua: os números medidos vêm
 
 As metas de latência foram escritas no script de carga antes da medição ([`orders.js`](../tests/load/orders.js)). O ensaio durou 40 s, com 36 iterações por segundo e o limite de requisições elevado.
 
-## Alertas sugeridos
+## Alertas
 
-| Condição | Runbook |
-|---|---|
-| `flowguard_sap_circuit_open == 1` por 5 min | [RB-001](runbooks/RB-001-sap-indisponivel.md) |
-| `flowguard_jobs{status="DEAD"} > 0` | [RB-002](runbooks/RB-002-fila-morta.md) |
-| `flowguard_incidents_open{severity="CRITICAL"} > 0` | [RB-003](runbooks/RB-003-divergencia-financeira.md) |
-| `/api/v1/health/ready` diferente de 200 por 1 min | [RB-004](runbooks/RB-004-banco-indisponivel.md) |
-| `flowguard_workers_alive == 0` por 1 min | [RB-002](runbooks/RB-002-fila-morta.md) |
+Oito regras em [`alerts.yml`](../observability/alerts.yml), testadas com `promtool` a cada push. Sobem com `docker compose --profile observability up`. Os tempos vêm do [ensaio](evidence/observability_drill.json), em que a falha foi provocada de verdade e o aviso chegou a um receptor local.
 
-As regras não estão instaladas em nenhum Prometheus deste repositório.
+| Alerta | Dispara quando | Falha até o aviso | Runbook |
+|---|---|---|---|
+| `FlowGuardSapCircuitOpen` | Circuito aberto por 30 s | 41,7 s | [RB-001](runbooks/RB-001-sap-indisponivel.md) |
+| `FlowGuardNoWorker` | Nenhum worker vivo por 30 s | 65,2 s | [RB-002](runbooks/RB-002-fila-morta.md) |
+| `FlowGuardDatabaseDown` | PostgreSQL sem resposta por 30 s | 78,3 s | [RB-004](runbooks/RB-004-banco-indisponivel.md) |
+| `FlowGuardApiDown` | API sem resposta por 1 min | só promtool | [RB-006](runbooks/RB-006-falha-de-implantacao.md) |
+| `FlowGuardNewDeadLetters` | Job novo na fila morta | só promtool | [RB-002](runbooks/RB-002-fila-morta.md) |
+| `FlowGuardOutboxStuck` | Evento sem publicar por mais de 5 min | só promtool | [RB-002](runbooks/RB-002-fila-morta.md) |
+| `FlowGuardErrorRate` | Mais de 0,5% de erros por 2 min | só promtool | [RB-006](runbooks/RB-006-falha-de-implantacao.md) |
+| `FlowGuardSlowReads` | p95 das leituras acima de 1 s por 5 min | só promtool | [RB-006](runbooks/RB-006-falha-de-implantacao.md) |
+
+O receptor é um processo local. Ligar o Alertmanager a um canal com gente de plantão depende de quem for operar.

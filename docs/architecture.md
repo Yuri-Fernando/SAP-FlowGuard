@@ -14,6 +14,9 @@ flowchart LR
     W -->|OData, CSRF, ETag| S[SAP simulado]
     A -->|leituras e escrita aprovada| S
     W -. opcional, não aplicado .-> Q[SQS e Lambda]
+    A --> R[(Redis, só contadores)]
+    A -. traces e métricas, opcionais .-> O[Coletor, Jaeger, Prometheus]
+    W -. traces .-> O
 ```
 
 | Processo | Faz | Não faz |
@@ -23,7 +26,12 @@ flowchart LR
 | Migração | Atualiza o esquema antes da subida | A API recusa subir com esquema velho |
 | Carga | Cria os dados sintéticos quando o banco está vazio | Não toca num banco com dados |
 
-O Redis continua no Compose por herança da v0.1. Nenhum código da v0.2 depende dele.
+O Redis guarda só os contadores do limite de requisições, comuns a todas as réplicas da API. Se ele cair, cada processo conta sozinho ([ADR-012](adr/012-limite-compartilhado.md)).
+
+## Observabilidade
+`docker compose --profile observability up` acrescenta coletor OpenTelemetry, Jaeger, Prometheus, Alertmanager e Grafana. O alerta sai do Prometheus, passa pelo Alertmanager e chega a um receptor local que guarda o que recebeu: não há aviso por e-mail nem por mensagem.
+
+O `traceparent` fica gravado no outbox e no job. Por isso o trace continua no worker, mesmo que o envio aconteça horas depois.
 
 ## Caminho de um pedido
 1. `POST /api/v1/orders` valida cliente, itens e chave de idempotência.

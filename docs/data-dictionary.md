@@ -40,7 +40,7 @@ stateDiagram-v2
 
 | Tabela | Uma linha é | Observação |
 |---|---|---|
-| `flowguard_outbox` | Um evento gravado junto com a mudança de negócio | `published_at` vazio = ainda não publicado |
+| `flowguard_outbox` | Um evento gravado junto com a mudança de negócio | `published_at` vazio = ainda não publicado; `traceparent` liga o evento ao trace da requisição |
 | `flowguard_jobs` | Um envio ao SAP | `event_id` único; estados `PENDING`, `IN_PROGRESS`, `RETRY`, `UNKNOWN`, `SUCCEEDED`, `DEAD` |
 | `flowguard_upstream_calls` | Uma chamada HTTP ao SAP | Código e duração; sem conteúdo |
 | `flowguard_workers` | O último sinal de vida de um worker | Traz o estado do circuito daquele processo |
@@ -57,6 +57,11 @@ stateDiagram-v2
 | `flowguard_incidents`, `flowguard_incident_events` | Um incidente e sua história | Resolver exige causa raiz e prevenção |
 | `flowguard_datasets` | A carga sintética ativa | Semente, contagens e hash por tabela |
 | `flowguard_idempotency` | Uma chave da v0.1 | Só leitura |
+
+## Quem vê o quê, e por quanto tempo
+Dentro de uma requisição, políticas de Row-Level Security comparam o `dealer_id` da linha com o escopo de quem pediu. Worker, carga e migrações não passam por elas ([ADR-010](adr/010-rls-segunda-barreira.md)).
+
+Nada é apagado sozinho. A limpeza de jobs, eventos publicados, chamadas ao SAP e comandos vencidos é manual e conta antes de apagar ([RB-009](runbooks/RB-009-retencao.md)). Pedidos, faturas, incidentes e auditoria nunca entram nela.
 
 ## Indicadores
 
