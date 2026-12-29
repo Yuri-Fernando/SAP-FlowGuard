@@ -11,10 +11,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
+from sqlalchemy.exc import OperationalError
 
 from apps.api import v1
 from apps.api.http import CurrentUser, LegacyReader, install
-from flowguard import __version__, migrate
+from flowguard import __version__, migrate, telemetry
 from flowguard.config import Settings, get_settings
 from flowguard.dealerops.metrics import workers
 from flowguard.domain.models import ApprovalDecision, ApprovalState
@@ -64,9 +65,12 @@ def create_app(settings: Settings | None = None, provider: SapProvider | None = 
         app.state.monitor = MonitorService(sap, RulesEngine(), repository)
         app.state.approvals = ApprovalService(repository, settings)
         app.state.writeback = WritebackService(sap, repository, settings)
+        exporting = telemetry.setup("flowguard-api", settings.otel_exporter_otlp_endpoint)
         yield
         await sap.close()
         repository.engine.dispose()
+        if exporting:
+            telemetry.shutdown()
 
     app = FastAPI(
         title="SAP FlowGuard API",
@@ -118,6 +122,16 @@ def _legacy_routes(app: FastAPI) -> None:
 
     @app.get("/metrics", include_in_schema=False)
     def metrics():
+        """Responde mesmo sem banco: é quando o alerta mais precisa da leitura."""
+        try:
+            _read_gauges(app)
+            up = True
+        except OperationalError:
+            up = False
+        body = app.state.metrics.render(database_up=up)
+        return Response(body, media_type="text/plain; version=0.0.4")
+
+    def _read_gauges(app: FastAPI) -> None:
         found = app.state.metrics
         with app.state.repository.session() as session:
             jobs = dict(
@@ -146,7 +160,6 @@ def _legacy_routes(app: FastAPI) -> None:
             found.incidents.labels(severity).set(open_now.get(severity, 0))
         found.circuit.set(beats["circuit"] == "open")
         found.workers.set(beats["alive"])
-        return Response(found.render(), media_type="text/plain; version=0.0.4")
 
     @app.get("/capabilities", tags=["legacy"])
     async def capabilities(_: LegacyReader):

@@ -15,6 +15,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 
+from flowguard import telemetry
 from flowguard.config import Settings, get_settings
 from flowguard.dealerops.worker import LocalQueue, Worker
 from flowguard.persistence import Repository
@@ -49,7 +50,7 @@ class SqsTransport:
             "v": VERSION, "event_id": event.id, "dealer_id": event.dealer_id,
             "order_id": event.aggregate_id, "operation": event.event_type,
             "payload": event.payload, "correlation_id": event.correlation_id,
-            "created_at": event.created_at.isoformat(),
+            "created_at": event.created_at.isoformat(), "traceparent": event.traceparent,
         }  # fmt: skip
         self.client.send_message(QueueUrl=self.queue_url, MessageBody=json.dumps(body))
 
@@ -61,6 +62,9 @@ def _parse(body: str) -> dict:
     found = {name: message[name] for name in FIELDS}
     for name in ("event_id", "dealer_id", "order_id"):
         UUID(found[name])
+    # Opcional: mensagem publicada pela 0.2 não traz o campo. Valor malformado vira nulo.
+    trace = message.get("traceparent")
+    found["traceparent"] = trace if telemetry.parse(trace) else None
     return {**found, "created_at": datetime.fromisoformat(found["created_at"])}
 
 

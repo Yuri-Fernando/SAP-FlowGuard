@@ -21,10 +21,11 @@ from datetime import datetime, timedelta, timezone
 from typing import Protocol
 from uuid import uuid4
 
+from opentelemetry.trace import SpanKind
 from sqlalchemy import and_, delete, or_, select, true, update
 from sqlalchemy.dialects.postgresql import insert
 
-from flowguard import sanitize
+from flowguard import sanitize, telemetry
 from flowguard.config import Settings, get_settings
 from flowguard.dealerops import incidents
 from flowguard.dealerops.clock import business_now
@@ -71,6 +72,7 @@ class LocalQueue:
                 "payload": event.payload,
                 "correlation_id": event.correlation_id,
                 "created_at": event.created_at,
+                "traceparent": event.traceparent,
             }  # fmt: skip
         )
 
@@ -95,6 +97,7 @@ class ClaimedJob:
     correlation_id: str
     attempts: int
     may_have_run: bool
+    traceparent: str | None = None
 
 
 class Worker:
@@ -169,7 +172,7 @@ class Worker:
             job.lease_until = now + timedelta(seconds=self.settings.worker_lease_seconds)
             return ClaimedJob(
                 job.id, job.lease_token, job.event_id, job.order_id, job.dealer_id, job.operation,
-                job.payload, job.correlation_id, job.attempts, may_have_run,
+                job.payload, job.correlation_id, job.attempts, may_have_run, job.traceparent,
             )  # fmt: skip
 
     async def process_one(self, event_id: str | None = None) -> str | None:
@@ -177,6 +180,17 @@ class Worker:
         job = self.claim(event_id)
         if job is None:
             return None
+        attributes = {"flowguard.attempt": job.attempts, "flowguard.may_have_run": job.may_have_run}
+        # O trace continua de onde a requisição parou, mesmo horas depois ou em outro worker.
+        with telemetry.span(
+            f"job {job.operation}", SpanKind.CONSUMER, parent=job.traceparent, **attributes
+        ) as span:
+            outcome = await self._process(job)
+            span.set_attribute("flowguard.outcome", outcome)
+        self.beat()
+        return outcome
+
+    async def _process(self, job: ClaimedJob) -> str:
         try:
             # Se a tentativa anterior pode ter surtido efeito, pergunta antes de reenviar.
             result = await self.provider.find_command(job.event_id) if job.may_have_run else None
@@ -185,11 +199,8 @@ class Worker:
                     job.operation, job.payload, command_id=job.event_id
                 )
         except SapProviderError as error:
-            outcome = self._fail(job, error)
-        else:
-            outcome = self._succeed(job, result)
-        self.beat()
-        return outcome
+            return self._fail(job, error)
+        return self._succeed(job, result)
 
     def _succeed(self, job: ClaimedJob, result: dict) -> str:
         with self.repository.session() as session, session.begin():
@@ -344,6 +355,7 @@ async def main() -> None:
     arguments = parser.parse_args()
     settings = get_settings()
     logging.basicConfig(level=settings.log_level)
+    telemetry.setup("flowguard-worker", settings.otel_exporter_otlp_endpoint)
     repository = Repository(settings.database_url)
     provider = create_provider(settings, repository.record_call)
     transport = None
@@ -365,6 +377,7 @@ async def main() -> None:
         await worker.run(stop)
     finally:
         await provider.close()
+        telemetry.shutdown()
 
 
 if __name__ == "__main__":

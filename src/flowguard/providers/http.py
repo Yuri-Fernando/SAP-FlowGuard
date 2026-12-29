@@ -13,7 +13,9 @@ from email.utils import parsedate_to_datetime
 from typing import Any
 
 import httpx
+from opentelemetry.trace import SpanKind
 
+from flowguard import telemetry
 from flowguard.providers.base import (
     SapCircuitOpenError,
     SapPaginationError,
@@ -138,7 +140,7 @@ class ODataHttpClient:
             self.breaker.before_call()
             started, retry_after = time.perf_counter(), None
             try:
-                response = await self.client.request(method, url, **kwargs)
+                response = await self._request(label, attempt, method, url, **kwargs)
             except httpx.HTTPError as error:
                 self._done(label, None, started, ok=False)
                 failure: SapProviderError = SapUnavailableError(
@@ -173,6 +175,16 @@ class ODataHttpClient:
                 raise failure
             await self.sleep(delay)
         raise AssertionError("unreachable")
+
+    async def _request(
+        self, label: str, attempt: int, method: str, url: str | httpx.URL, **kwargs
+    ) -> httpx.Response:
+        """Uma tentativa, um span. O SAP recebe o ``traceparent`` para cruzar com o log dele."""
+        with telemetry.span(f"SAP {label}", SpanKind.CLIENT, attempt=attempt) as span:
+            headers = {**(kwargs.pop("headers", None) or {}), "traceparent": telemetry.current()}
+            response = await self.client.request(method, url, headers=headers, **kwargs)
+            span.set_attribute("http.response.status_code", response.status_code)
+            return response
 
     def _done(
         self, label: str, status: int | None, started: float, *, ok: bool, decisive: bool = True
@@ -222,7 +234,8 @@ def _label(method: str, url: str | httpx.URL) -> str:
     parts = [
         p for p in httpx.URL(url).path.split("/") if p and not re.fullmatch(r"[0-9a-f-]{32,}", p)
     ]
-    return f"{method} {parts[-1] if parts else '/'}"
+    # A_SalesOrder('123') vira A_SalesOrder: o rótulo vai para métrica e trace.
+    return f"{method} {parts[-1].split('(')[0] if parts else '/'}"
 
 
 def _parse(response: httpx.Response) -> tuple[list[dict], str | None]:

@@ -15,7 +15,7 @@ from uuid import uuid4
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from flowguard import sanitize
+from flowguard import sanitize, telemetry
 from flowguard.config import Settings
 from flowguard.dealerops.clock import business_now
 from flowguard.errors import Conflict, Invalid, InvalidTransition, NotFound
@@ -290,6 +290,7 @@ class OrderService:
                 correlation_id=correlation,
                 created_at=business_now(session),
                 payload=event_payload(session, order),
+                traceparent=telemetry.current(),
             )  # fmt: skip
         )
 

@@ -10,7 +10,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import create_engine, event, func, select, text, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from flowguard import sanitize
@@ -37,6 +37,16 @@ log = logging.getLogger("flowguard")
 def utc(value: datetime) -> datetime:
     """SQLite devolve datas sem fuso; tudo que gravamos é UTC."""
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+def connection_lost(error: DBAPIError) -> bool:
+    """Banco inalcançável, e não uma consulta com defeito: vale a pena tentar de novo.
+
+    Classe 08 é falha de conexão e 57P é o servidor desligando ou iniciando. Sem SQLSTATE, a
+    conexão nem chegou a existir.
+    """
+    state = getattr(error.orig, "sqlstate", None)
+    return error.connection_invalidated or state is None or state.startswith(("08", "57P"))
 
 
 @dataclass(frozen=True)

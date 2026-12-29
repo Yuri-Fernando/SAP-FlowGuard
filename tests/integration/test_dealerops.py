@@ -376,7 +376,9 @@ def test_event_survives_a_crash_before_and_after_publishing(
 def test_503_opens_the_circuit_keeps_the_job_and_recovers(repository, settings, sap, new_order):
     order = new_order(upto="CONFIRMED")
     sap.faults.append(Fault(status=503, count=2))
-    provider = make_provider(failure_threshold=2, open_seconds=0.2)
+    provider = make_provider(failure_threshold=2, open_seconds=30)
+    now = [0.0]
+    provider.http.breaker.clock = lambda: now[0]  # máquina lenta não pode mudar o resultado
     worker = Worker(repository, provider, settings)
 
     async def scenario():
@@ -390,7 +392,7 @@ def test_503_opens_the_circuit_keeps_the_job_and_recovers(repository, settings, 
         after = job_of(repository, order)
         assert after.attempts == attempts and after.last_error_code == "SAP_CIRCUIT_OPEN"
         assert not sap.commands
-        await asyncio.sleep(0.25)
+        now[0] += 31
         due_now(repository)
         assert await worker.process_one() == "SUCCEEDED"
 
@@ -634,7 +636,7 @@ def test_availability_and_percentiles(repository, template):
               if c["status_code"] is None or c["status_code"] >= 500}  # fmt: skip
     minutes = {c["at"].replace(second=0, microsecond=0) for c in calls}
     with repository.session() as session:
-        found = metrics.upstream(session, 721)
+        found = metrics.upstream(session, 1440)  # a carga cobre 720 min
     assert found["calls"] == len(calls)
     assert float(found["availability"]) == pytest.approx(1 - len(failed) / len(minutes))
     assert found["p50_ms"] < found["p95_ms"] < found["p99_ms"]

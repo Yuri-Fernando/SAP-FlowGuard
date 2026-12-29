@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import create_engine, func, select, text, update
 
+from flowguard.dealerops.clock import business_now
 from flowguard.dealerops.worker import Worker
 from flowguard.tables import (
     AuditRow,
@@ -102,17 +103,14 @@ def aged(repository, settings, provider, new_order):
             update(OutboxEvent).where(OutboxEvent.aggregate_id == old["id"])
             .values(published_at=past)
         )  # fmt: skip
-        first = session.scalar(
-            select(func.min(UpstreamCall.id)).where(UpstreamCall.synthetic.is_(False))
-        )
-        session.execute(
-            update(UpstreamCall).where(UpstreamCall.id == first)
-            .values(at=UpstreamCall.at - timedelta(days=200))
+        now = business_now(session)
+        session.add_all(
+            UpstreamCall(at=now - timedelta(days=d), operation="GET x", status_code=200,
+                         latency_ms=1, synthetic=False)
+            for d in (0, 200)
         )  # fmt: skip
         session.execute(
-            update(CommandRow)
-            .where(CommandRow.action == "order.create")
-            .values(expires_at=past)
+            update(CommandRow).where(CommandRow.action == "order.create").values(expires_at=past)
         )
     return old, recent
 

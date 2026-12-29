@@ -54,6 +54,8 @@ class Settings(BaseSettings):
     # Optional: publish the outbox to SQS instead of the local queue. Needs the "aws" extra.
     sqs_queue_url: str | None = None
     quality_report_path: str = "docs/evidence/quality.json"
+    # Tracing: OTLP/HTTP collector, e.g. http://otel-collector:4318. Empty = nothing is exported.
+    otel_exporter_otlp_endpoint: str | None = None
 
     @model_validator(mode="after")
     def refuse_demo_shortcuts_in_production(self) -> "Settings":

@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import logging
-import re
-import secrets
 import time
 from collections import defaultdict
 from typing import Annotated
@@ -13,14 +11,18 @@ from uuid import UUID, uuid4
 from fastapi import Depends, FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
+from opentelemetry.trace import SpanKind
 from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, generate_latest
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.exceptions import HTTPException
 
+from flowguard import telemetry
 from flowguard.errors import FlowGuardError, Unauthenticated
+from flowguard.persistence import connection_lost
 from flowguard.security import Principal
 
 log = logging.getLogger("flowguard.api")
-TRACEPARENT = re.compile(r"^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$")
 TITLES = {
     400: "Bad request",
     401: "Authentication required",
@@ -44,6 +46,11 @@ class Metrics:
 
     def __init__(self) -> None:
         self.registry = CollectorRegistry()
+        # O que vem do banco fica separado: sem banco, essas séries somem em vez de mentir.
+        self.stored = CollectorRegistry()
+        self.database = Gauge(
+            "flowguard_database_up", "1 = banco respondeu nesta leitura", registry=self.registry
+        )
         self.requests = Counter(
             "flowguard_http_requests_total", "Requisições", ["method", "route", "status"],
             registry=self.registry,
@@ -53,32 +60,36 @@ class Metrics:
             buckets=(0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10), registry=self.registry,
         )  # fmt: skip
         self.jobs = Gauge(
-            "flowguard_jobs", "Jobs de integração por estado", ["status"], registry=self.registry
+            "flowguard_jobs", "Jobs de integração por estado", ["status"], registry=self.stored
         )
         self.outbox = Gauge(
-            "flowguard_outbox_pending", "Eventos ainda não publicados", registry=self.registry
+            "flowguard_outbox_pending", "Eventos ainda não publicados", registry=self.stored
         )
         self.incidents = Gauge(
             "flowguard_incidents_open", "Incidentes não resolvidos", ["severity"],
-            registry=self.registry,
+            registry=self.stored,
         )  # fmt: skip
         self.circuit = Gauge(
             "flowguard_sap_circuit_open",
             "1 = circuito do SAP aberto em algum worker",
-            registry=self.registry,
+            registry=self.stored,
         )
         self.workers = Gauge(
-            "flowguard_workers_alive", "Workers vistos nos últimos 30 s", registry=self.registry
+            "flowguard_workers_alive", "Workers vistos nos últimos 30 s", registry=self.stored
         )
 
-    def render(self) -> bytes:
-        return generate_latest(self.registry)
+    def render(self, *, database_up: bool) -> bytes:
+        self.database.set(database_up)
+        body = generate_latest(self.registry)
+        return body + generate_latest(self.stored) if database_up else body
 
 
 def problem(request: Request, status: int, code: str, detail: str, **extra) -> JSONResponse:
     headers = {"WWW-Authenticate": "Bearer"} if status == 401 else {}
     if status == 429:
         headers["Retry-After"] = "60"
+    if code == "database-unavailable":
+        headers["Retry-After"] = "5"
     body = {
         "type": f"urn:flowguard:problem:{code}", "title": TITLES.get(status, "Error"),
         "status": status, "detail": detail, "instance": request.url.path,
@@ -109,24 +120,33 @@ def install(app: FastAPI) -> None:
             request.state.correlation_id = str(UUID(raw))
         except ValueError:
             request.state.correlation_id = str(uuid4())
-        trace = request.headers.get("traceparent", "")
-        if not TRACEPARENT.match(trace):
-            trace = f"00-{secrets.token_hex(16)}-{secrets.token_hex(8)}-01"
         settings = app.state.settings
         response: Response
-        if over_limit(request) and not request.url.path.endswith(("/health", "/live", "/metrics")):
-            response = problem(request, 429, "rate-limited", "Too many requests from this client")
-        elif await _too_big(request, settings.max_request_bytes):
-            response = problem(
-                request, 413, "payload-too-large", f"Limit is {settings.max_request_bytes} bytes"
-            )
-        else:
-            try:
-                response = await call_next(request)
-            except Exception:
-                log.exception("unhandled error request_id=%s", request.state.request_id)
-                response = problem(request, 500, "internal-error", "Unexpected error")
-        route = getattr(request.scope.get("route"), "path", "unmatched")
+        parent = request.headers.get("traceparent")
+        with telemetry.span(f"HTTP {request.method}", SpanKind.SERVER, parent=parent) as span:
+            trace = telemetry.current()
+            if over_limit(request) and not request.url.path.endswith(
+                ("/health", "/live", "/metrics")
+            ):
+                response = problem(
+                    request, 429, "rate-limited", "Too many requests from this client"
+                )
+            elif await _too_big(request, settings.max_request_bytes):
+                response = problem(
+                    request, 413, "payload-too-large",
+                    f"Limit is {settings.max_request_bytes} bytes",
+                )  # fmt: skip
+            else:
+                try:
+                    response = await call_next(request)
+                except Exception:
+                    log.exception("unhandled error request_id=%s", request.state.request_id)
+                    response = problem(request, 500, "internal-error", "Unexpected error")
+            route = getattr(request.scope.get("route"), "path", "unmatched")
+            # A rota só é conhecida depois; o caminho real teria identificadores.
+            span.update_name(f"{request.method} {route}")
+            span.set_attribute("http.route", route)
+            span.set_attribute("http.response.status_code", response.status_code)
         elapsed = time.perf_counter() - started
         app.state.metrics.requests.labels(request.method, route, response.status_code).inc()
         app.state.metrics.latency.labels(request.method, route).observe(elapsed)
@@ -140,6 +160,18 @@ def install(app: FastAPI) -> None:
     @app.exception_handler(FlowGuardError)
     async def known(request: Request, error: FlowGuardError):
         return problem(request, error.status, error.code, error.message, **error.extra)
+
+    @app.exception_handler(OperationalError)
+    async def database(request: Request, error: OperationalError):
+        if not connection_lost(error):
+            raise error  # consulta com defeito: 500, sem sugerir nova tentativa
+        log.warning("database unavailable request_id=%s", request.state.request_id)
+        return problem(request, 503, "database-unavailable", "Database is unavailable; try again")
+
+    @app.exception_handler(PoolTimeout)
+    async def saturated(request: Request, _error: PoolTimeout):
+        log.warning("connection pool exhausted request_id=%s", request.state.request_id)
+        return problem(request, 503, "database-unavailable", "Database is busy; try again")
 
     @app.exception_handler(HTTPException)
     async def http(request: Request, error: HTTPException):

@@ -357,6 +357,7 @@ class OutboxEvent(Base):
     correlation_id: Mapped[str] = mapped_column(String(36))
     created_at: Mapped[datetime] = mapped_column(At)
     published_at: Mapped[datetime | None] = mapped_column(At)
+    traceparent: Mapped[str | None] = mapped_column(String(55))
 
 
 class IntegrationJob(Base):
@@ -385,6 +386,7 @@ class IntegrationJob(Base):
     created_at: Mapped[datetime] = mapped_column(At)
     finished_at: Mapped[datetime | None] = mapped_column(At)
     synthetic: Mapped[bool] = mapped_column(Boolean)
+    traceparent: Mapped[str | None] = mapped_column(String(55))
 
 
 class UpstreamCall(Base):
