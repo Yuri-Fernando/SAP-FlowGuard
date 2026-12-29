@@ -52,6 +52,7 @@ def problems(folder: Path, commit: str) -> list[str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--qualityfabric", type=Path, required=True, help="pasta do repositório")
+    parser.add_argument("--environment", default="local", help="onde a medição rodou")
     parser.add_argument("--db", type=Path, default=ROOT / "artifacts" / "quality_hub.db")
     arguments = parser.parse_args()
     head = ["git", "rev-parse", "HEAD"]
@@ -62,7 +63,8 @@ def main() -> int:
         return 2
     command = [
         sys.executable, "-m", "qualityfabric.cli", "ingest", "--project", "sap-flowguard",
-        "--build-id", commit, "--db", str(arguments.db.resolve()),
+        "--build-id", commit, "--environment", arguments.environment,
+        "--db", str(arguments.db.resolve()),
         "--coverage", str(QUALITY / "coverage.xml"), "--min-coverage", MIN_COVERAGE,
     ]  # fmt: skip
     for path in sorted(QUALITY.glob("junit-*.xml")):
@@ -79,12 +81,15 @@ def main() -> int:
         print(answer.stderr)
         return answer.returncode
     version = subprocess.run(head, cwd=arguments.qualityfabric, capture_output=True, text=True)
+    result = json.loads(answer.stdout)
+    # O caminho completo só diz como é a pasta de quem mediu.
+    result["sources"] = [Path(source).name for source in result["sources"]]
     evidence = {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "commit": commit,
         "qualityfabric_commit": version.stdout.strip(),
         "load_included": load,
-        "result": json.loads(answer.stdout),
+        "result": result,
     }
     body = json.dumps(evidence, indent=2, ensure_ascii=False) + "\n"
     TARGET.write_text(body, encoding="utf-8", newline="\n")

@@ -155,6 +155,72 @@ jobs:
             docs/evidence/failure_drills.json
             docs/evidence/observability_drill.json
 
+  quality:
+    # Mede num runner limpo o que o README e o portal publicam: suítes, cobertura, carga e o portão
+    # do QualityFabric. O artefato vai para docs/evidence num commit posterior.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["55432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ["56379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://postgres:test@127.0.0.1:55432/postgres
+      TEST_REDIS_URL: redis://127.0.0.1:56379/0
+      REQUIRE_POSTGRES: "1"
+      PORTAL_URL: http://127.0.0.1:8000
+      # O limite por pessoa responderia 429 a um único usuário gerando a carga.
+      RATE_LIMIT_PER_MINUTE: "100000"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Yuri-Fernando/QualityFabric
+          ref: 9661c5ff787b89bbe8dff056a1a093b0d86a93ee
+          path: .qualityfabric
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/dealer-web/package-lock.json
+      - run: python -m pip install -e ".[dev]" ./.qualityfabric
+      - run: npm ci && npx playwright install --with-deps chromium
+        working-directory: apps/dealer-web
+      - run: docker compose up --build -d --wait --wait-timeout 300 flowguard-api worker
+      - run: python scripts/quality_report.py
+      - name: Carga
+        # Depois das suítes, para não disputar CPU com elas.
+        if: always()
+        run: >-
+          docker run --rm --user "$(id -u):$(id -g)" --network sap-flowguard_default
+          -v "$PWD:/w" -w /w grafana/k6:1.8.3 run --quiet
+          -e API=http://flowguard-api:8000 -e COMMIT="$GITHUB_SHA"
+          -e ENVIRONMENT_NOTE="GitHub Actions (runner compartilhado), docker compose, SAP simulado, dados sintéticos"
+          tests/load/orders.js
+      - if: always()
+        run: >-
+          python scripts/quality_hub.py --qualityfabric .qualityfabric --environment github-actions
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-evidence
+          path: |
+            docs/evidence/quality.json
+            docs/evidence/load.json
+            docs/evidence/quality_hub.json
+
   terraform:
     # Sem credencial e sem apply: formato, validação e plano com provedor simulado.
     runs-on: ubuntu-latest
