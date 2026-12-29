@@ -26,7 +26,8 @@ class Settings(BaseSettings):
     allow_invoice_release: bool = False
 
     database_url: str = "sqlite:///./flowguard.db"
-    redis_url: str = "redis://localhost:6379/0"
+    # Optional: shares the request limit between replicas. Without it, each process counts alone.
+    redis_url: str | None = None
     demo_scenario: str = "billing_without_fi"
     request_timeout_seconds: float = 15.0
     log_level: str = "INFO"

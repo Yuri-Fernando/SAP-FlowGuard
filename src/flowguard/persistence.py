@@ -29,6 +29,7 @@ from flowguard.tables import (
     User,
     UserRole,
 )
+from flowguard.tenancy import ScopedSession
 
 UTC = timezone.utc
 log = logging.getLogger("flowguard")
@@ -70,7 +71,7 @@ class Repository:
             event.listen(self.engine, "begin", lambda c: c.exec_driver_sql("BEGIN"))
 
     def session(self) -> Session:
-        return Session(self.engine, expire_on_commit=False)
+        return ScopedSession(self.engine, expire_on_commit=False)
 
     def create_schema(self) -> None:
         """Só para testes em SQLite. Ambientes reais usam ``python -m flowguard.migrate``."""

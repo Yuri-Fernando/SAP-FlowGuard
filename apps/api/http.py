@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import time
-from collections import defaultdict
 from typing import Annotated
 from uuid import UUID, uuid4
 
@@ -17,7 +16,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.exceptions import HTTPException
 
-from flowguard import telemetry
+from flowguard import telemetry, tenancy
 from flowguard.errors import FlowGuardError, Unauthenticated
 from flowguard.persistence import connection_lost
 from flowguard.security import Principal
@@ -100,16 +99,11 @@ def problem(request: Request, status: int, code: str, detail: str, **extra) -> J
 
 def install(app: FastAPI) -> None:
     app.state.metrics = Metrics()
-    hits: dict[tuple[str, int], int] = defaultdict(int)
 
-    def over_limit(request: Request) -> bool:
-        """Janela fixa por minuto, em memória: vale por processo, não para um cluster."""
-        minute = int(time.time() // 60)
-        client = request.client.host if request.client else "?"
-        for key in [k for k in hits if k[1] < minute]:
-            del hits[key]
-        hits[(client, minute)] += 1
-        return hits[(client, minute)] > app.state.settings.rate_limit_per_minute
+    async def over_limit(request: Request) -> bool:
+        if request.url.path.endswith(("/health", "/live", "/metrics")):
+            return False
+        return await app.state.limiter.over(request.client.host if request.client else "?")
 
     @app.middleware("http")
     async def context(request: Request, call_next):
@@ -123,11 +117,13 @@ def install(app: FastAPI) -> None:
         settings = app.state.settings
         response: Response
         parent = request.headers.get("traceparent")
-        with telemetry.span(f"HTTP {request.method}", SpanKind.SERVER, parent=parent) as span:
+        # Até o token ser conferido, o banco não mostra linha de concessionária nenhuma.
+        with (
+            telemetry.span(f"HTTP {request.method}", SpanKind.SERVER, parent=parent) as span,
+            tenancy.scoped(""),
+        ):
             trace = telemetry.current()
-            if over_limit(request) and not request.url.path.endswith(
-                ("/health", "/live", "/metrics")
-            ):
+            if await over_limit(request):
                 response = problem(
                     request, 429, "rate-limited", "Too many requests from this client"
                 )
@@ -209,6 +205,7 @@ def current(request: Request, authorization: Annotated[str | None, Header()] = N
     principal = request.app.state.repository.principal(subject)
     if principal is None:
         raise Unauthenticated("User is not registered or is inactive")
+    tenancy.narrow_to(principal.visible)
     return principal
 
 

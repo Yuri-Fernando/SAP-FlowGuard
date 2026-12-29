@@ -52,6 +52,13 @@ class Principal:
             raise Forbidden("Your roles do not allow this operation")
         return dealers
 
+    @property
+    def visible(self) -> str:
+        """Escopo de leitura no formato que o PostgreSQL recebe (ver ``tenancy``)."""
+        if self.can("read", None):
+            return "*"
+        return ",".join(sorted(d for d in self.grants if d and self.can("read", d)))
+
     def narrow(self, permission: str, dealer_id: str | None) -> list[str] | None:
         """Escopo limitado ao filtro pedido. O filtro nunca amplia o que o papel permite."""
         allowed = self.scope(permission)

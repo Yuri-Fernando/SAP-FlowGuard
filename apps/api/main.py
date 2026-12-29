@@ -15,7 +15,7 @@ from sqlalchemy.exc import OperationalError
 
 from apps.api import v1
 from apps.api.http import CurrentUser, LegacyReader, install
-from flowguard import __version__, migrate, telemetry
+from flowguard import __version__, migrate, telemetry, tenancy
 from flowguard.config import Settings, get_settings
 from flowguard.dealerops.metrics import workers
 from flowguard.domain.models import ApprovalDecision, ApprovalState
@@ -23,6 +23,7 @@ from flowguard.errors import NotFound, UpstreamFailed
 from flowguard.persistence import Repository
 from flowguard.providers import SapProvider, create_provider
 from flowguard.providers.base import SapProviderError
+from flowguard.ratelimit import RateLimiter
 from flowguard.rules import RulesEngine
 from flowguard.security import DemoIssuer, TokenVerifier
 from flowguard.services import ApprovalService, MonitorService, WritebackService
@@ -65,8 +66,10 @@ def create_app(settings: Settings | None = None, provider: SapProvider | None = 
         app.state.monitor = MonitorService(sap, RulesEngine(), repository)
         app.state.approvals = ApprovalService(repository, settings)
         app.state.writeback = WritebackService(sap, repository, settings)
+        app.state.limiter = RateLimiter(settings.rate_limit_per_minute, settings.redis_url)
         exporting = telemetry.setup("flowguard-api", settings.otel_exporter_otlp_endpoint)
         yield
+        await app.state.limiter.close()
         await sap.close()
         repository.engine.dispose()
         if exporting:
@@ -133,7 +136,8 @@ def _legacy_routes(app: FastAPI) -> None:
 
     def _read_gauges(app: FastAPI) -> None:
         found = app.state.metrics
-        with app.state.repository.session() as session:
+        # Contagens da rede inteira, sem rótulo de concessionária.
+        with tenancy.scoped(None), app.state.repository.session() as session:
             jobs = dict(
                 session.execute(
                     select(IntegrationJob.status, func.count()).group_by(IntegrationJob.status)

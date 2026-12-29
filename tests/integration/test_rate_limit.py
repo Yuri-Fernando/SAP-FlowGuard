@@ -12,7 +12,9 @@ URL = os.getenv("TEST_REDIS_URL", "")
 
 
 @pytest.fixture
-def redis_url():
+def redis_url(monkeypatch):
+    # Aqui se testa a contagem, não a velocidade da máquina.
+    monkeypatch.setattr("flowguard.ratelimit.TIMEOUT_SECONDS", 10)
     if not URL:
         if os.getenv("REQUIRE_POSTGRES"):
             pytest.fail("a CI precisa de TEST_REDIS_URL")

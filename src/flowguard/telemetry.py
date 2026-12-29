@@ -36,7 +36,7 @@ _provider: Any = None  # próprio, e não o global do SDK, que só aceita ser de
 def setup(service: str, endpoint: str | None = None, *, processor: Any = None) -> bool:
     """Liga a exportação. Devolve False, sem quebrar o processo, se o extra não está instalado."""
     global _provider
-    if endpoint is None and processor is None:
+    if not endpoint and processor is None:  # o Compose passa texto vazio quando está desligado
         return False
     try:
         from opentelemetry.sdk.resources import Resource
