@@ -1,0 +1,19 @@
+# Entrega local, para provar que o alerta sai do Prometheus e chega a alguém. Num ambiente real,
+# troque o receptor por e-mail, chat ou plantão; a credencial fica fora do repositório.
+route:
+  receiver: local
+  group_by: [alertname]
+  group_wait: 5s
+  group_interval: 10s
+  repeat_interval: 4h
+
+# Sem API não há como saber do resto: um aviso só.
+inhibit_rules:
+  - source_matchers: [alertname="FlowGuardDatabaseDown"]
+    target_matchers: [alertname=~"FlowGuardErrorRate|FlowGuardSlowReads"]
+
+receivers:
+  - name: local
+    webhook_configs:
+      - url: http://alert-sink:9095/alerts
+        send_resolved: true

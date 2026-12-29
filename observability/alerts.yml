@@ -1,0 +1,75 @@
+# Cada alerta aponta para o procedimento de resposta. Regras testadas em alerts_test.yml
+# (promtool) e, com falha de verdade, em scripts/observability_drill.py.
+groups:
+  - name: flowguard
+    rules:
+      - alert: FlowGuardApiDown
+        expr: up{job="flowguard-api"} == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: A API não responde à coleta de métricas
+          runbook: docs/runbooks/RB-006-falha-de-implantacao.md
+
+      - alert: FlowGuardDatabaseDown
+        expr: flowguard_database_up == 0
+        for: 30s
+        labels: {severity: critical}
+        annotations:
+          summary: A API está no ar, mas o PostgreSQL não responde
+          runbook: docs/runbooks/RB-004-banco-indisponivel.md
+
+      # O circuito alterna entre aberto e meio aberto enquanto o SAP está fora. Olhar o último
+      # minuto evita que o alerta pisque.
+      - alert: FlowGuardSapCircuitOpen
+        expr: max_over_time(flowguard_sap_circuit_open[1m]) > 0
+        for: 30s
+        labels: {severity: warning}
+        annotations:
+          summary: O worker parou de chamar o SAP por excesso de falhas
+          runbook: docs/runbooks/RB-001-sap-indisponivel.md
+
+      # Aumento, e não valor absoluto: a carga de demonstração já traz jobs mortos.
+      - alert: FlowGuardNewDeadLetters
+        expr: delta(flowguard_jobs{status="DEAD"}[10m]) > 0
+        labels: {severity: critical}
+        annotations:
+          summary: Integrações novas foram para a fila morta
+          runbook: docs/runbooks/RB-002-fila-morta.md
+
+      - alert: FlowGuardOutboxStuck
+        expr: min_over_time(flowguard_outbox_pending[5m]) > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: Há eventos que ninguém publica há mais de 5 minutos
+          runbook: docs/runbooks/RB-002-fila-morta.md
+
+      - alert: FlowGuardNoWorker
+        expr: flowguard_workers_alive == 0
+        for: 30s
+        labels: {severity: critical}
+        annotations:
+          summary: Nenhum worker deu sinal de vida nos últimos 30 segundos
+          runbook: docs/runbooks/RB-002-fila-morta.md
+
+      - alert: FlowGuardErrorRate
+        expr: >
+          sum(rate(flowguard_http_requests_total{status=~"5.."}[5m]))
+          / sum(rate(flowguard_http_requests_total[5m])) > 0.005
+          and sum(increase(flowguard_http_requests_total[5m])) > 100
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: Mais de 0,5% das requisições terminam em erro do servidor
+          runbook: docs/runbooks/RB-006-falha-de-implantacao.md
+
+      - alert: FlowGuardSlowReads
+        expr: >
+          histogram_quantile(0.95, sum by (le)
+            (rate(flowguard_http_request_seconds_bucket{method="GET"}[5m]))) > 1
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: O p95 das leituras passou de 1 segundo
+          runbook: docs/runbooks/RB-006-falha-de-implantacao.md

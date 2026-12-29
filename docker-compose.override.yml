@@ -1,7 +1,7 @@
 services:
   flowguard-dashboard:
     build: .
-    image: sap-flowguard:0.2.0
+    image: sap-flowguard:0.3.0
     command: ["uvicorn", "apps.dashboard.monitor:app", "--host", "0.0.0.0", "--port", "8501"]
     environment:
       FLOWGUARD_API_URL: http://flowguard-api:8000

@@ -58,7 +58,7 @@ class Stack:
             time.sleep(0.25)
         raise SystemExit(f"{name}: {action} não teve efeito")
 
-    def confirmed_order(self) -> str:
+    def draft_order(self) -> str:
         body = {
             "dealer_id": self.dealer,
             "customer_id": self.customer,
@@ -67,7 +67,10 @@ class Stack:
             "declared_total": self.product["price"],
             "items": [{"sku": self.product["sku"], "qty": 1}],
         }
-        order = self.post("/orders", body)["id"]
+        return self.post("/orders", body)["id"]
+
+    def confirmed_order(self) -> str:
+        order = self.draft_order()
         self.post(f"/orders/{order}/confirm")
         return order
 
@@ -174,7 +177,7 @@ def database_down(stack: Stack) -> dict:
     audit = stack.get(f"/audit/verify?dealer_id={stack.dealer}")
     return drill.result(
         not_ready_while_down=ready == 503,
-        reads_fail_closed=orders in (500, 503),
+        reads_fail_closed=orders == 503,
         process_stays_alive=alive == 200,
         audit_chain_valid=bool(audit["valid"]),
     )

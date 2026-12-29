@@ -15,7 +15,7 @@ WORKDIR /app
 COPY pyproject.toml README.md ./
 # Só as dependências: o código entra depois, via PYTHONPATH, e mudar o código não as reinstala.
 RUN mkdir -p src/flowguard && touch src/flowguard/__init__.py \
-    && pip install --no-cache-dir . && pip uninstall -y sap-flowguard
+    && pip install --no-cache-dir ".[otel]" && pip uninstall -y sap-flowguard
 COPY src ./src
 COPY migrations ./migrations
 COPY mock_sap ./mock_sap
