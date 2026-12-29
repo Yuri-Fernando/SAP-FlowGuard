@@ -1,0 +1,47 @@
+{
+  "generated_at": "2026-12-29T17:51:19+00:00",
+  "target": "simulado",
+  "status": "PASS",
+  "apis": {
+    "API_SALES_ORDER_SRV": {
+      "status": "OK",
+      "http_status": 200,
+      "rows": 2,
+      "protocol": "V2",
+      "missing": {},
+      "always_empty": [],
+      "has_etag": false
+    },
+    "API_BILLING_DOCUMENT_SRV": {
+      "status": "OK",
+      "http_status": 200,
+      "rows": 2,
+      "protocol": "V2",
+      "missing": {},
+      "always_empty": [
+        "CancelledBillingDocument"
+      ],
+      "has_etag": false
+    },
+    "API_PURCHASEORDER_2": {
+      "status": "OK",
+      "http_status": 200,
+      "rows": 1,
+      "protocol": "V4",
+      "missing": {},
+      "always_empty": [],
+      "has_etag": false
+    },
+    "API_SUPPLIERINVOICE_PROCESS_SRV": {
+      "status": "OK",
+      "http_status": 200,
+      "rows": 1,
+      "protocol": "V2",
+      "missing": {},
+      "always_empty": [
+        "PaymentBlockingReason"
+      ],
+      "has_etag": false
+    }
+  }
+}

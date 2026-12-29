@@ -1,6 +1,6 @@
 {
-  "generated_at": "2026-12-28T20:04:13+00:00",
-  "commit": "2ac1aa68e744b332fc5681cc012d637f067aa44e",
+  "generated_at": "2026-12-29T17:58:34+00:00",
+  "commit": "13f33ba9041df5abf5c7fc96f7092e6584964d47",
   "environment": "docker compose local, SAP simulado, dados sintéticos",
   "drills": [
     {
@@ -25,27 +25,27 @@
           "event": "Injetado 503 em todo envio de pedido ao SAP"
         },
         {
-          "t_seconds": 0.7,
+          "t_seconds": 2.9,
           "event": "6 pedidos confirmados com o SAP fora: a API não depende dele"
         },
         {
-          "t_seconds": 1.8,
+          "t_seconds": 5.0,
           "event": "Circuito do worker abre"
         },
         {
-          "t_seconds": 1.9,
+          "t_seconds": 5.4,
           "event": "6 jobs esperando, 0 concluídos"
         },
         {
-          "t_seconds": 1.9,
+          "t_seconds": 5.5,
           "event": "Falha removida"
         },
         {
-          "t_seconds": 36.0,
+          "t_seconds": 38.7,
           "event": "Todos os 6 pedidos concluídos sem ação humana"
         },
         {
-          "t_seconds": 36.0,
+          "t_seconds": 38.8,
           "event": "Circuito fechado"
         }
       ]
@@ -61,27 +61,27 @@
       },
       "timeline": [
         {
-          "t_seconds": 0.0,
+          "t_seconds": 0.1,
           "event": "Próximo envio: o SAP grava o pedido, mas demora 8 s e a resposta se perde"
         },
         {
-          "t_seconds": 0.6,
+          "t_seconds": 1.7,
           "event": "Job em execução"
         },
         {
-          "t_seconds": 0.6,
+          "t_seconds": 1.7,
           "event": "SAP já gravou o documento"
         },
         {
-          "t_seconds": 2.4,
+          "t_seconds": 5.1,
           "event": "Worker morto com SIGKILL, antes de registrar o resultado"
         },
         {
-          "t_seconds": 3.9,
+          "t_seconds": 9.7,
           "event": "Worker religado; o job ainda consta como IN_PROGRESS"
         },
         {
-          "t_seconds": 11.6,
+          "t_seconds": 15.2,
           "event": "Lease vence, o novo worker consulta o SAP e conclui"
         }
       ]
@@ -97,27 +97,27 @@
       },
       "timeline": [
         {
-          "t_seconds": 1.1,
+          "t_seconds": 2.2,
           "event": "Pedido de controle concluído"
         },
         {
-          "t_seconds": 5.4,
+          "t_seconds": 7.6,
           "event": "Banco parado"
         },
         {
-          "t_seconds": 17.1,
-          "event": "/health/ready responde 503; /orders responde 500"
+          "t_seconds": 14.9,
+          "event": "/health/ready responde 503; /orders responde 503"
         },
         {
-          "t_seconds": 18.9,
+          "t_seconds": 25.1,
           "event": "Banco religado"
         },
         {
-          "t_seconds": 19.7,
+          "t_seconds": 25.2,
           "event": "API pronta sem reinício"
         },
         {
-          "t_seconds": 20.9,
+          "t_seconds": 26.9,
           "event": "Worker voltou sozinho e concluiu um pedido novo"
         }
       ]
