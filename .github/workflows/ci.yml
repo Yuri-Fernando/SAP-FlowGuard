@@ -131,9 +131,7 @@ jobs:
             prom/prometheus:v3.5.5 test rules /o/alerts_test.yml
           docker run --rm -v "$PWD/observability:/o:ro" --entrypoint amtool \
             prom/alertmanager:v0.35.1 check-config /o/alertmanager.yml
-      - run: >-
-          docker compose --profile observability up --build -d --wait --wait-timeout 300
-          flowguard-api worker otel-collector jaeger prometheus alertmanager alert-sink grafana
+      - run: ./scripts/bootstrap.sh observability # o mesmo comando do README
       - uses: actions/setup-node@v4
         with:
           node-version: "24"

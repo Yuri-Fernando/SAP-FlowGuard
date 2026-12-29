@@ -1,13 +1,13 @@
 # Objetivos de nível de serviço
 
-São metas de projeto. Não houve operação contínua: os números medidos vêm de ensaios curtos numa máquina local.
+São metas de projeto. Não houve operação contínua. Latência e erros vêm de um ensaio curto num runner do GitHub Actions ([`load.json`](evidence/load.json)); os tempos de alerta, de uma máquina local.
 
 | Objetivo | Meta | Como medir | Medido no ensaio |
 |---|---|---|---|
-| Leitura de pedidos rápida | p95 abaixo de 500 ms | `flowguard_http_request_seconds` | 19,3 ms |
-| Visão geral rápida | p95 abaixo de 1 s | idem | 33,3 ms |
-| Criar e confirmar pedido | p95 abaixo de 1 s | idem | 95,3 ms |
-| Requisições sem erro do servidor | 99,5% | `flowguard_http_requests_total` | nenhuma falha em 1.565 requisições |
+| Leitura de pedidos rápida | p95 abaixo de 500 ms | `flowguard_http_request_seconds` | 13,0 ms |
+| Visão geral rápida | p95 abaixo de 1 s | idem | 24,6 ms |
+| Criar e confirmar pedido | p95 abaixo de 1 s | idem | 29,1 ms |
+| Requisições sem erro do servidor | 99,5% | `flowguard_http_requests_total` | nenhuma falha em 1.566 requisições |
 | Fila morta vazia | 0 jobs em `DEAD` por mais de 1 h | `flowguard_jobs{status="DEAD"}` | não medido ao longo do tempo |
 | Worker vivo | ao menos 1 nos últimos 30 s | `flowguard_workers_alive` | não medido ao longo do tempo |
 

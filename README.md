@@ -1,17 +1,17 @@
 # 🛡️ SAP FlowGuard — torre de controle que detecta divergências entre vendas, compras e contabilidade e protege cada escrita de volta ao SAP
 
-### Python · FastAPI · SQLAlchemy · Alembic · PostgreSQL · React · TypeScript · OData V2/V4 · Docker · Playwright · k6 · Terraform · n8n
+### Python · FastAPI · SQLAlchemy · Alembic · PostgreSQL · React · TypeScript · OData V2/V4 · Redis · OpenTelemetry · Prometheus · Grafana · Docker · Playwright · k6 · Terraform · n8n
 
 [![ci](https://github.com/Yuri-Fernando/SAP-FlowGuard/actions/workflows/ci.yml/badge.svg)](https://github.com/Yuri-Fernando/SAP-FlowGuard/actions/workflows/ci.yml)
-![testes](https://img.shields.io/badge/testes-171-0a8a0a)
-![cobertura](https://img.shields.io/badge/cobertura%20de%20linhas-90%2C4%25-2a78d6)
-![p95](https://img.shields.io/badge/p95%20da%20lista%20(local)-19%2C3%20ms-c8742a)
-![versão](https://img.shields.io/badge/vers%C3%A3o-v0.2.0-4a5563)
+![testes](https://img.shields.io/badge/testes-229-0a8a0a)
+![cobertura](https://img.shields.io/badge/cobertura%20de%20linhas-91%2C3%25-2a78d6)
+![p95](https://img.shields.io/badge/p95%20da%20lista%20(CI)-13%2C0%20ms-c8742a)
+![versão](https://img.shields.io/badge/vers%C3%A3o-v0.3.0-4a5563)
 ![license](https://img.shields.io/badge/license-MIT-4a5563)
 
 ## Status
 
-🟡 **MVP técnico funcional — validado localmente contra SAP simulado e dados sintéticos.** São 171 testes sem falha, incluindo PostgreSQL real e navegador, um ensaio de carga e três ensaios de falha com linha do tempo gravada.
+🟡 **MVP técnico funcional — validado contra SAP simulado e dados sintéticos.** São 229 testes sem falha, medidos num runner limpo do GitHub Actions, incluindo PostgreSQL e Redis reais e navegador. Há também um ensaio de carga, três ensaios de falha e um ensaio que confere se o alerta chega ao destino.
 
 Não é um sistema em produção. A escrita em SAP real está desligada de propósito, a parte de nuvem nunca foi aplicada e os workflows n8n nunca rodaram numa instância real.
 
@@ -21,7 +21,10 @@ Não é um sistema em produção. A escrita em SAP real está desligada de prop�
 | Identidade, papéis e isolamento por concessionária | DONE | [`test_dealerops.py`](tests/integration/test_dealerops.py) |
 | Integração assíncrona com recuperação de falhas | DONE | [`failure_drills.json`](docs/evidence/failure_drills.json) |
 | Portal web | DONE | 5 testes de unidade e 9 ponta a ponta |
-| Rastreamento distribuído | PARTIAL | Só `traceparent`, sem OpenTelemetry |
+| Row-Level Security como segunda barreira | DONE | 7 testes em PostgreSQL, [ADR-010](docs/adr/010-rls-segunda-barreira.md) |
+| Limite de requisições somado entre réplicas | DONE | 5 testes em Redis, [ADR-012](docs/adr/012-limite-compartilhado.md) |
+| Rastreamento da API ao SAP e alertas entregues | DONE | [`observability_drill.json`](docs/evidence/observability_drill.json) |
+| Verificador de contrato do SAP | PARTIAL | [Conferido no simulado](docs/evidence/sap_contract_mock.json); falta a chave da sandbox |
 | SQS e Lambda | PARTIAL | Testado sem AWS |
 | Nuvem, SAP Sandbox com chave, n8n | NOT_RUN | |
 | Escrita em SAP real | NOT_SUPPORTED | [ADR-007](docs/adr/007-modos-sap.md) |
@@ -36,7 +39,7 @@ Em empresas que usam SAP S/4HANA, vendas (SD), compras (MM) e contabilidade (FI)
 
 O **SAP FlowGuard** lê os documentos, aplica regras determinísticas e transforma cada divergência numa exceção com evidência, severidade e valor em risco. Se a correção exige escrever no SAP, ela passa por aprovação de outra pessoa, ligada àquele comando exato.
 
-A versão 0.2 acrescenta o **DealerOps**, um caso completo de uma rede fictícia de concessionárias de máquinas e peças: pedido, reserva de estoque, entrega, faturamento, envio assíncrono ao SAP, incidentes e um portal.
+A versão 0.2 acrescentou o **DealerOps**, um caso completo de uma rede fictícia de concessionárias de máquinas e peças: pedido, reserva de estoque, entrega, faturamento, envio assíncrono ao SAP, incidentes e um portal. A 0.3 fortalece a operação: isolamento também no banco, rastreamento de ponta a ponta, alertas que chegam ao destino e um [plano de teste](docs/plans/sap-sandbox-e-real.md) para SAP Sandbox e SAP real.
 
 Nenhuma decisão financeira é tomada por inteligência artificial. O projeto inteiro roda sem conta paga: um SAP simulado reproduz paginação OData V2 e V4, token CSRF, ETag, limite de cota, indisponibilidade e resposta perdida.
 
@@ -87,6 +90,8 @@ flowchart LR
     W -->|CSRF, ETag, command_id| S[SAP simulado]
     A -->|leituras e<br/>escrita aprovada| S
     W -->|resultado, incidentes| DB
+    A -->|limite por<br/>identidade| R[(Redis)]
+    A & W -.->|traces e métricas| O[OpenTelemetry,<br/>Prometheus, alertas]
 ```
 
 São dois processos sobre um banco. A API nunca envia pedidos ao SAP dentro da requisição de quem está usando o portal; isso é trabalho do worker. Assim, um SAP lento não trava a tela.
@@ -96,6 +101,9 @@ São dois processos sobre um banco. A API nunca envia pedidos ao SAP dentro da r
 | [`services.py`](src/flowguard/services.py) | Aprovação, escrita protegida e reconciliação | `test_writeback.py`, `test_write_safety.py` |
 | [`security.py`](src/flowguard/security.py) | Token, papéis e escopo por concessionária | `test_policies.py`, `test_dealerops.py` |
 | [`persistence.py`](src/flowguard/persistence.py) | Reserva da chave, auditoria encadeada, exceções | `test_writeback.py` |
+| [`tenancy.py`](src/flowguard/tenancy.py) | Escopo da concessionária dentro do banco, por RLS | Testes de RLS em PostgreSQL |
+| [`ratelimit.py`](src/flowguard/ratelimit.py) | Limite somado entre réplicas, no Redis | Testes em Redis |
+| [`telemetry.py`](src/flowguard/telemetry.py) | Traces da API ao SAP, sem identificadores | `observability_drill.py` |
 | [`providers/`](src/flowguard/providers) | Cliente OData, circuito e modos SAP | `test_odata_client.py` |
 | [`rules/engine.py`](src/flowguard/rules/engine.py) | Regras O2C, P2P e FI sobre documentos SAP | `test_rules.py` |
 | [`dealerops/orders.py`](src/flowguard/dealerops/orders.py) | Pedido, reserva de estoque, entrega | `test_dealerops.py` |
@@ -105,7 +113,7 @@ São dois processos sobre um banco. A API nunca envia pedidos ao SAP dentro da r
 | [`apps/dealer-web`](apps/dealer-web) | Portal | Vitest e Playwright |
 | [`mock_sap/`](mock_sap) | SAP simulado com injeção de falhas | Usado por todos |
 
-As decisões e alternativas descartadas estão nos [nove ADRs](docs/adr/README.md).
+As decisões e alternativas descartadas estão nos [doze ADRs](docs/adr/README.md).
 
 ### Modos de execução (`SAP_MODE`)
 
@@ -116,7 +124,7 @@ As decisões e alternativas descartadas estão nos [nove ADRs](docs/adr/README.m
 | `hybrid` | SAP Business Accelerator Hub | SAP simulado, identificado como simulado | Ler real, escrever simulado |
 | `live` | Recusa | Recusa | Desligado: a aplicação não inicia nesse modo |
 
-`sandbox` e `hybrid` pedem `SAP_API_KEY`. Nesta revisão eles foram testados só com respostas simuladas.
+`sandbox` e `hybrid` pedem `SAP_API_KEY`. Nesta revisão eles foram testados só com respostas simuladas. O caminho até a sandbox e um SAP de homologação, com critérios de aceite e volta atrás, está no [plano de teste](docs/plans/sap-sandbox-e-real.md).
 
 ---
 
@@ -140,7 +148,9 @@ As decisões e alternativas descartadas estão nos [nove ADRs](docs/adr/README.m
 | A resposta se perde depois do envio | Pergunta ao SAP se o comando existe antes de reenviar |
 | O worker morre no meio | O lease vence, outro worker assume e também pergunta antes |
 | O SAP rejeita o conteúdo | O job vai para a fila morta e abre um incidente crítico |
-| O banco cai | Nada é executado; a API avisa que não está pronta e volta sozinha |
+| O banco cai | Nada é executado; a API responde 503 com `Retry-After` e volta sozinha |
+| O Redis cai | O limite passa a valer por processo, em vez de derrubar a API |
+| Uma dessas falhas persiste | O Alertmanager avisa, com o link do procedimento de resposta |
 
 ### Uma escrita protegida
 
@@ -207,19 +217,26 @@ Falhas avulsas são programadas em `POST /mock/faults`: código HTTP, quantidade
 
 | Camada | O que prova | Resultado |
 |---|---|---|
-| Unidade (Python) | Cliente OData, circuito, papéis, mascaramento, regras | 83 testes |
+| Unidade (Python) | Cliente OData, circuito, papéis, mascaramento, regras, ramos críticos | 118 testes |
 | Escrita protegida, em PostgreSQL | Concorrência, repetição, quatro mãos, resposta perdida, auditoria | 20 testes |
 | DealerOps, em PostgreSQL | Ciclo do pedido, isolamento, fila, detecção, indicadores | 50 testes |
 | Consumidor SQS, em PostgreSQL | Lote parcial e entrega repetida | 4 testes |
+| Operação, em PostgreSQL | Banco fora, limpeza de dados e trace | 11 testes |
+| Row-Level Security, em PostgreSQL | O banco recusa o que é de outra concessionária | 7 testes |
+| Limite compartilhado, em Redis | Contagem somada entre processos | 5 testes |
 | Portal, unidade | Formatação e cálculo | 5 testes |
 | Portal, ponta a ponta | Fluxos no navegador contra a stack completa | 9 testes |
-| Terraform | Coerência da infraestrutura com provedor simulado | 3 testes, fora dos 171 |
+| Terraform | Coerência da infraestrutura com provedor simulado | 3 testes, fora dos 229 |
 | Carga | Limites definidos antes da medição | Aprovado |
 | Ensaios de falha | SAP fora, worker morto, banco parado | 3 de 3 aprovados |
+| Ensaio de observabilidade | Um pedido vira um trace; três alertas chegam e encerram | 4 de 4 aprovados |
+| Esteira | mypy, gitleaks, quebra de contrato, SBOM e vulnerabilidades da imagem | A cada push |
 
 **Gabarito independente.** O gerador de dados planta 128 problemas de seis tipos e grava a lista em [`scenarios_ground_truth.json`](demo/scenarios_ground_truth.json). As regras não leem esse arquivo. O teste compara os dois conjuntos: nenhum caso perdido e nenhum a mais. Isso prova que as regras cumprem a própria definição em dados sintéticos; não mede desempenho em dados reais.
 
 **Indicadores conferidos.** Os números da visão geral são recalculados em Python, linha a linha, e comparados com o SQL.
+
+**Portão externo.** Os resultados também passam pelo portão do [QualityFabric](https://github.com/Yuri-Fernando/QualityFabric), com commit e SHA-256 de cada arquivo conferidos antes ([`quality_hub.json`](docs/evidence/quality_hub.json)). A troca é por arquivos; não há servidor dele no ar.
 
 ---
 
@@ -237,6 +254,12 @@ reproduzir o defeito → corrigir → testar com concorrência real → subir a 
 
 **O curinga escondido.** Um teste procurava incidentes com `SAP_503` usando `LIKE`, e nesse operador o sublinhado casa com qualquer caractere: a busca podia trazer outro incidente. Agora o sublinhado é tratado como texto.
 
+**As tabelas que sumiram com o RLS.** Ao assumir o papel restrito, o PostgreSQL muda o significado de `$user` no caminho de busca. No Compose, onde o schema tem o nome do usuário, as tabelas deixavam de ser encontradas. Achado antes de a versão sair. [RCA-004](docs/rca/RCA-004-tabelas-sumiram-com-rls.md)
+
+**Testes que pediam máquina rápida.** Com a CPU a 100%, dois testes falharam e a carga passou do limite. Os testes dependiam do relógio e foram refeitos. Os limites de carga ficaram como estavam, e a medição foi para um runner limpo. [RCA-005](docs/rca/RCA-005-testes-que-pediam-maquina-rapida.md)
+
+**Um campo que o simulado não devolvia.** O verificador de contrato, escrito para a sandbox, apontou primeiro o próprio simulado: faltava `CancelledBillingDocument`.
+
 **Métrica lida depois de fechar a sessão.** Ao reler o código para escrever esta documentação, apareceu uma consulta em `/metrics` feita fora da transação e repetida quatro vezes por leitura. Corrigida.
 
 ---
@@ -248,45 +271,59 @@ reproduzir o defeito → corrigir → testar com concorrência real → subir a 
 - **Dados:** PostgreSQL 16, SQLAlchemy 2, Alembic
 - **Portal:** React, Vite, gráficos em SVG próprio, sem biblioteca de gráficos
 - **Integração:** OData V2 e V4, SQS opcional, n8n opcional
+- **Limite compartilhado:** Redis
+- **Observabilidade:** OpenTelemetry, Jaeger, Prometheus, Alertmanager, Grafana
 - **Infraestrutura:** Docker Compose, Terraform validado sem conta
-- **Qualidade:** pytest, Vitest, Playwright, k6, Ruff, pip-audit, GitHub Actions
+- **Qualidade:** pytest, Vitest, Playwright, k6, Ruff, mypy, pip-audit, gitleaks, Trivy, SBOM, oasdiff, GitHub Actions
 
 ---
 
 ## 📊 Resultados
 
-Medidos em 2026-12-28, numa máquina local, com a stack em contêineres, SAP simulado e dados sintéticos.
+Qualidade e carga foram medidas em 2026-12-29 num runner compartilhado do GitHub Actions, no commit `4054999`. Os ensaios de falha e de observabilidade, numa máquina local, no commit `13f33ba`. Sempre com SAP simulado e dados sintéticos.
 
 ### Qualidade
 
 | Medida | Valor | Origem |
 |---|---|---|
-| Testes | 171, nenhuma falha | [`quality.json`](docs/evidence/quality.json) |
-| Cobertura de linhas | 90,4% | idem, só testes Python |
-| Cobertura de ramos | 78,3% | idem |
-| `security.py` / `sanitize.py` / `services.py` | 98,0% / 95,5% / 93,3% | idem; a meta era 100% e não foi atingida |
+| Testes | 229, nenhuma falha | [`quality.json`](docs/evidence/quality.json) |
+| Cobertura de linhas | 91,3% | idem, só testes Python |
+| Cobertura de ramos | 81,7% | idem |
+| `security.py` / `sanitize.py` / `services.py` | 100% / 100% / 98,9% | idem; a meta era 100% nos três e o último ainda não chegou |
 
 ### Carga
 
-40 segundos, 1.565 requisições, 39,1 por segundo, nenhuma falha. O limite de requisições por minuto foi elevado para o ensaio.
+40 segundos, 1.566 requisições, 39,0 por segundo, nenhuma falha. O limite de requisições por minuto foi elevado para o ensaio.
 
 | Cenário | Mediana | p95 | Limite definido antes |
 |---|---|---|---|
-| Listar pedidos | 8,9 ms | 19,3 ms | 500 ms |
-| Visão geral | 27,8 ms | 33,3 ms | 1.000 ms |
-| Criar e confirmar pedido | 59,5 ms | 95,3 ms | 1.000 ms |
+| Listar pedidos | 7,6 ms | 13,0 ms | 500 ms |
+| Visão geral | 20,2 ms | 24,6 ms | 1.000 ms |
+| Criar e confirmar pedido | 22,4 ms | 29,1 ms | 1.000 ms |
 
-É um ensaio curto e local. Não indica capacidade em produção.
+É um ensaio curto e não indica capacidade em produção. Os números não se comparam aos da v0.2, medidos em outra máquina. Numa máquina local com a CPU ocupada por outros programas, o mesmo ensaio foi reprovado ([RCA-005](docs/rca/RCA-005-testes-que-pediam-maquina-rapida.md)).
 
 ### Ensaios de falha
 
 | Ensaio | Resultado medido |
 |---|---|
-| SAP responde 503 | Circuito abre em 1,8 s; depois da volta, os 6 pedidos concluem sem ação humana aos 36,0 s; um documento por pedido |
-| Worker morto depois de o SAP gravar | O SAP recebeu 1 requisição; pedido concluído aos 11,6 s com lease de 10 s |
-| PostgreSQL parado | API indica que não está pronta, volta sem reinício e a auditoria segue íntegra |
+| SAP responde 503 | Circuito abre em 5,0 s; depois da volta, os 6 pedidos concluem sem ação humana aos 38,7 s; um documento por pedido |
+| Worker morto depois de o SAP gravar | O SAP recebeu 1 requisição; pedido concluído aos 15,2 s com lease de 10 s |
+| PostgreSQL parado | API responde 503, volta sem reinício e a auditoria segue íntegra |
 
 Linha do tempo completa em [`failure_drills.json`](docs/evidence/failure_drills.json).
+
+### Alertas
+
+Tempo entre provocar a falha e o aviso chegar ao receptor local. Cada regra espera 30 s antes de disparar.
+
+| Falha | Aviso | Encerramento depois do conserto |
+|---|---|---|
+| SAP fora | 41,7 s | 80,3 s |
+| Worker parado | 65,2 s | 6,7 s |
+| PostgreSQL parado | 78,3 s | 4,2 s |
+
+Linha do tempo em [`observability_drill.json`](docs/evidence/observability_drill.json).
 
 ### Dados sintéticos
 
@@ -307,6 +344,7 @@ Linha do tempo completa em [`failure_drills.json`](docs/evidence/failure_drills.
 | <a href="docs/assets/portal-incidents.png"><img src="docs/assets/portal-incidents.png" width="400" alt="Incidentes"></a><br><sub>Incidentes e causa raiz</sub> | <a href="docs/assets/portal-quality.png"><img src="docs/assets/portal-quality.png" width="400" alt="Qualidade e entrega"></a><br><sub>O que foi testado, em qual commit</sub> |
 | <a href="docs/assets/portal-orders.png"><img src="docs/assets/portal-orders.png" width="400" alt="Lista de pedidos"></a><br><sub>Pedidos com filtro e exportação</sub> | <a href="docs/assets/portal-executive.png"><img src="docs/assets/portal-executive.png" width="400" alt="Visão executiva"></a><br><sub>Comparação entre concessionárias</sub> |
 | <a href="docs/assets/portal-dark.png"><img src="docs/assets/portal-dark.png" width="400" alt="Tema escuro"></a><br><sub>Tema escuro</sub> | <a href="docs/assets/portal-mobile.png"><img src="docs/assets/portal-mobile.png" width="200" alt="Tela estreita"></a><br><sub>Tela estreita</sub> |
+| <a href="docs/assets/grafana-flowguard.png"><img src="docs/assets/grafana-flowguard.png" width="400" alt="Painel no Grafana"></a><br><sub>Painel no Grafana</sub> | <a href="docs/assets/jaeger-pedido.png"><img src="docs/assets/jaeger-pedido.png" width="400" alt="Trace de um pedido no Jaeger"></a><br><sub>Um pedido, da API ao SAP simulado</sub> |
 
 ---
 
@@ -325,11 +363,11 @@ Linha do tempo completa em [`failure_drills.json`](docs/evidence/failure_drills.
 flowchart TB
     subgraph R1[" "]
         direction LR
-        r10["v0.1 — regras sobre SAP simulado"] --> r11["v0.2 — escrita segura, operação e portal (AQUI)"] --> r12["Leitura contínua na sandbox pública"]
+        r10["v0.1 — regras sobre SAP simulado"] --> r11["v0.2 — escrita segura, operação e portal"] --> r12["v0.3 — isolamento no banco, traces e alertas (AQUI)"]
     end
     subgraph R2[" "]
         direction LR
-        r20["Testes de contrato por API do SAP"] --> r21["Escrita controlada em homologação de um cliente"]
+        r20["Leitura na sandbox pública, com contrato conferido"] --> r21["Leitura e depois escrita em homologação de um cliente"]
     end
     R1 --> R2
     style R1 fill:none,stroke:none
@@ -345,10 +383,11 @@ flowchart TB
 - **F2 — Domínio e integração assíncrona** ✅ Concluída: 50 testes em PostgreSQL
 - **F3 — Portal, incidentes e assistente** ✅ Concluída: 9 testes no navegador
 - **F4 — Carga e ensaios de falha** ✅ Concluída: relatórios em `docs/evidence`
-- **F5 — Observabilidade** 🟡 Parcial: métricas prontas, sem rastreamento distribuído nem painel de alertas
+- **F5 — Observabilidade e segunda barreira** ✅ Concluída: trace, painel, oito alertas, RLS e limite entre réplicas
 - **F6 — Fila na AWS** 🟡 Parcial: código e Terraform testados sem conta
-- **F7 — SAP Sandbox e n8n reais** ⏳ Planejada: dependem de chave e instância
-- **F8 — SAP real** ⏳ Planejada: depende de contrato de comunicação
+- **F7 — SAP Sandbox** ⏳ Planejada: [roteiro pronto](docs/plans/sap-sandbox-e-real.md), falta a chave
+- **F8 — SAP real** ⏳ Planejada: mesmo roteiro, depende de acesso autorizado e acordo de comunicação
+- **F9 — n8n real** ⏳ Planejada: depende de uma instância
 
 Detalhes em [ROADMAP.md](ROADMAP.md).
 
@@ -358,6 +397,7 @@ Detalhes em [ROADMAP.md](ROADMAP.md).
 
 | Versão | Data | O que mudou |
 |---|---|---|
+| v0.3.0 | 2026-12-29 | RLS, limite no Redis, OpenTelemetry, alertas entregues, medição na CI, plano para SAP Sandbox e SAP real |
 | v0.2.0 | 2026-12-28 | Escrita protegida refeita, identidade, DealerOps, worker, portal, ensaios de falha |
 | v0.1.0 | 2026-10-03 | Monitores O2C, P2P e FI, SAP simulado, painel, workflows n8n e notebook |
 
@@ -367,15 +407,17 @@ Detalhes em [ROADMAP.md](ROADMAP.md).
 
 ## 🔮 Próximos Passos
 
+**Teste com SAP**, na ordem do [plano](docs/plans/sap-sandbox-e-real.md)
+1. Leitura no SAP Sandbox: conferir o contrato e rodar as regras sobre os dados de exemplo
+2. Leitura num SAP de homologação, com acesso autorizado
+3. Escrita controlada em homologação, só depois das duas primeiras. O modo `live` segue desligado até lá
+
 **Técnicos**
-- Responder 503 em vez de 500 quando o banco está fora
-- OpenTelemetry da API ao worker
-- Limpeza automática de jobs e chaves antigas
-- Row-Level Security como segunda barreira entre concessionárias
-- Testar os ramos críticos que faltam
+- Agendar a limpeza de dados operacionais, hoje manual, quando houver prazo definido
+- Encurtar a espera de mais de 10 s enquanto o banco está caindo
 
 **Dependem de terceiros**
-- Chave do SAP Business Accelerator Hub, instância n8n, provedor de identidade e conta AWS
+- Chave do SAP Business Accelerator Hub, instância n8n, provedor de identidade, conta AWS e um canal de plantão para os alertas
 
 ---
 
@@ -390,6 +432,8 @@ git clone https://github.com/Yuri-Fernando/SAP-FlowGuard.git
 cd SAP-FlowGuard
 docker compose up --build -d --wait flowguard-api worker
 ```
+
+O `scripts/bootstrap.sh` (`bootstrap.ps1` no Windows) faz o mesmo e confere se a API respondeu.
 
 | O quê | Endereço |
 |---|---|
@@ -413,6 +457,19 @@ A tela de entrada lista identidades de teste, sem senha:
 
 Porta ocupada? Defina `API_PORT`, `POSTGRES_PORT`, `REDIS_PORT` ou `SAP_MOCK_PORT`. Para encerrar e apagar os dados: `docker compose down -v`.
 
+Para ver traces, painel e alertas, suba também o perfil de observabilidade:
+
+```bash
+./scripts/bootstrap.sh observability     # no Windows: .\scripts\bootstrap.ps1 -Observability
+```
+
+| O quê | Endereço |
+|---|---|
+| Grafana | <http://localhost:3000> |
+| Jaeger | <http://localhost:16686> |
+| Prometheus | <http://localhost:9090> |
+| Alertmanager | <http://localhost:9093> |
+
 Um passo a passo de demonstração, com queda do SAP e escrita aprovada, está no [roteiro](docs/demo-guide.md).
 
 ### Testes
@@ -421,8 +478,10 @@ Um passo a passo de demonstração, com queda do SAP e escrita aprovada, está n
 python -m pip install -e ".[dev]"
 docker run -d --name fg-test -e POSTGRES_PASSWORD=test -p 55439:5432 postgres:16-alpine
 export TEST_DATABASE_URL=postgresql+psycopg://postgres:test@127.0.0.1:55439/postgres
-python -m pytest                 # sem TEST_DATABASE_URL, os de integração são pulados
-python -m ruff check .
+docker run -d --name fg-test-redis -p 56379:6379 redis:7-alpine
+export TEST_REDIS_URL=redis://127.0.0.1:56379/0
+python -m pytest                 # sem as duas variáveis, os testes de integração são pulados
+python -m ruff check . && python -m mypy
 ```
 
 No PowerShell, troque `export` por `$env:TEST_DATABASE_URL = "..."`.
@@ -445,7 +504,7 @@ A escrita vem desligada. Para experimentar contra o SAP simulado, copie `.env.ex
 ```text
 SAP-FlowGuard/
 ├── apps/
-│   ├── api/                   # API FastAPI: rotas, limites, métricas e erros
+│   ├── api/                   # API FastAPI: rotas, métricas e erros
 │   ├── dealer-web/            # portal React, testes de unidade e ponta a ponta
 │   └── dashboard/             # painel da v0.1 e monitor do n8n
 ├── src/flowguard/
@@ -453,16 +512,20 @@ SAP-FlowGuard/
 │   ├── providers/             # cliente OData, circuito e modos SAP
 │   ├── rules/                 # regras O2C, P2P e FI
 │   ├── services.py            # aprovação e escrita protegida
-│   └── security.py            # token, papéis e escopo por concessionária
+│   ├── security.py            # token, papéis e escopo por concessionária
+│   ├── tenancy.py             # escopo dentro do banco, por RLS
+│   ├── ratelimit.py           # limite somado entre réplicas
+│   └── telemetry.py           # traces da API ao SAP
 ├── migrations/                # esquema versionado, adota bancos da v0.1
 ├── mock_sap/                  # SAP simulado com cenários e injeção de falhas
 ├── demo/                      # manifesto da carga e gabarito dos problemas plantados
 ├── infrastructure/aws/        # Terraform da fila, nunca aplicado
+├── observability/             # coletor, Prometheus, alertas, receptor local e painel
 ├── n8n/                       # workflows inativos e modelo de credenciais, sem valores
 ├── sql/postgres/              # criação do schema flowguard
-├── scripts/                   # relatórios, ensaios de falha e validações
+├── scripts/                   # relatórios, ensaios, verificador de contrato SAP e preparo do ambiente
 ├── tests/                     # unidade, integração e carga
-├── docs/                      # ADRs, RCAs, runbooks, contrato OpenAPI e evidências
+├── docs/                      # ADRs, RCAs, runbooks, planos, contrato OpenAPI e evidências
 ├── output/jupyter-notebook/   # notebook de ponta a ponta da v0.1
 ├── .github/workflows/         # CI
 ├── SAP_FlowGuard_Definicao_Completa_Programa_2026-10-02.txt  # definição técnica da v0.1
@@ -478,13 +541,14 @@ Não versionado (ver [`.gitignore`](.gitignore)): `.env`, `node_modules`, o buil
 | Documento | Conteúdo |
 |---|---|
 | [Arquitetura](docs/architecture.md) | Componentes e caminhos de um pedido e de uma escrita |
-| [Decisões](docs/adr/README.md) | Nove ADRs com alternativas descartadas |
+| [Decisões](docs/adr/README.md) | Doze ADRs com alternativas descartadas |
+| [Plano SAP Sandbox e SAP real](docs/plans/sap-sandbox-e-real.md) | Hipóteses, etapas, critérios de aceite e volta atrás |
 | [Segurança](docs/security.md) | Papéis, ameaças, controles e limites |
 | [Dicionário de dados](docs/data-dictionary.md) | Tabelas, garantias do banco e cálculo dos indicadores |
 | [Situação real](docs/audit/as_built.md) | O que foi executado e o que não foi |
-| [Causa raiz](docs/rca) | Três relatos com linha do tempo |
-| [Runbooks](docs/runbooks) | Oito procedimentos de resposta |
-| [Níveis de serviço](docs/slo.md) | Metas, medições e alertas sugeridos |
+| [Causa raiz](docs/rca) | Cinco relatos com linha do tempo |
+| [Runbooks](docs/runbooks) | Nove procedimentos de resposta |
+| [Níveis de serviço](docs/slo.md) | Metas, medições e alertas |
 | [Roteiro de demonstração](docs/demo-guide.md) | Passo a passo |
 | [Contrato da API](docs/openapi/flowguard-v1.json) | OpenAPI, conferido por teste |
 | [Migração da v0.1](docs/api-v01-migration.md) | O que mudou para quem usava a API antiga |
@@ -496,19 +560,20 @@ Não versionado (ver [`.gitignore`](.gitignore)): `.env`, `node_modules`, o buil
 ## ⚠️ Limitações
 
 - **Sem SAP real.** O simulado reproduz o protocolo e as falhas que interessam, mas não prova como um tenant responde. O efeito único depende de o SAP permitir consultar um comando pelo identificador do cliente, o que varia por API.
-- **Sem operação contínua.** As medições são de ensaios curtos numa máquina local.
+- **Sem operação contínua.** As medições são de ensaios curtos, na CI e numa máquina local. Os alertas chegam a um receptor de teste, não a uma pessoa.
 - **Sem alta disponibilidade.** Um PostgreSQL, sem réplica. Se ele cai, tudo para.
-- **Limite de requisições por processo.** Com várias réplicas, precisa ir para o gateway.
+- **Limite depende do Redis.** Se ele cai, cada processo conta sozinho e o total permitido cresce com o número de réplicas.
+- **RLS não segura quem administra o banco.** Superusuário e dono das tabelas continuam vendo tudo.
+- **Limpeza de dados é manual.** O prazo de guarda precisa ser definido por quem responde pelos dados.
 - **Auditoria detecta alteração, não impede.** Quem administra o banco pode reescrever a cadeia inteira.
 - **Provedor de identidade externo não testado.** A validação usa chaves geradas nos testes.
-- **Redis sem uso.** Continua no Compose por herança da v0.1.
 - **Notebook e painel da v0.1** foram mantidos, não ampliados.
 
 ---
 
 ## Status
 
-🟡 **MVP técnico funcional, v0.2.0.** Validado localmente com SAP simulado: 171 testes, carga e três ensaios de falha. Escrita em SAP real desligada; nuvem, sandbox com chave e n8n ainda não executados.
+🟡 **MVP técnico funcional, v0.3.0.** Validado com SAP simulado: 229 testes, carga, três ensaios de falha e alertas entregues. Escrita em SAP real desligada; nuvem, sandbox com chave e n8n ainda não executados.
 
 ---
 
