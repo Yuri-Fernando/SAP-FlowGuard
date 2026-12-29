@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 
 from flowguard import migrate
 from flowguard.dealerops import incidents, metrics
+from flowguard.dealerops.clock import business_now
 from flowguard.dealerops.seed import Generator
 from flowguard.dealerops.worker import LocalQueue, Worker
 from flowguard.persistence import Repository
@@ -343,6 +344,13 @@ def due_now(repository: Repository) -> None:
         session.execute(update(IntegrationJob).values(next_attempt_at=datetime.now(UTC)))
 
 
+async def first_attempt(worker: Worker) -> str | None:
+    """Uma tentativa só. ``drain`` faria também a segunda se a máquina demorasse mais que a espera
+    do retry, que começa em 1 s."""
+    worker.publish()
+    return await worker.process_one()
+
+
 def test_event_survives_a_crash_before_and_after_publishing(
     repository, settings, provider, sap, new_order
 ):
@@ -382,7 +390,7 @@ def test_503_opens_the_circuit_keeps_the_job_and_recovers(repository, settings, 
     worker = Worker(repository, provider, settings)
 
     async def scenario():
-        assert await worker.drain() == {"RETRY": 1}
+        assert await first_attempt(worker) == "RETRY"
         due_now(repository)
         assert await worker.process_one() == "RETRY"
         assert provider.circuit_state == "open"
@@ -439,7 +447,7 @@ def test_lost_response_is_looked_up_not_resent(repository, settings, provider, s
     order = new_order(upto="CONFIRMED")
     sap.faults.append(Fault(status=504, apply_first=True))
     worker = Worker(repository, provider, settings)
-    assert asyncio.run(worker.drain()) == {"UNKNOWN": 1}
+    assert asyncio.run(first_attempt(worker)) == "UNKNOWN"
     sap.faults.append(Fault(status=500, count=100))  # qualquer novo POST falharia
     due_now(repository)
     assert asyncio.run(worker.process_one()) == "SUCCEEDED"
@@ -452,7 +460,7 @@ def test_poison_goes_to_the_dlq_and_redrive_needs_admin(
     order = new_order(upto="CONFIRMED")
     worker = Worker(repository, provider, settings.model_copy(update={"worker_max_attempts": 2}))
     sap.faults.append(Fault(status=503, count=2))
-    assert asyncio.run(worker.drain()) == {"RETRY": 1}
+    assert asyncio.run(first_attempt(worker)) == "RETRY"
     due_now(repository)
     assert asyncio.run(worker.process_one()) == "DEAD"
     job = job_of(repository, order)
@@ -547,7 +555,12 @@ def test_detection_matches_the_independent_ground_truth(repository, template):
     assert found == expected and all(len(v) >= 10 for v in expected.values())
 
 
-def test_redetection_adds_nothing_and_fixed_problem_is_closed(repository, template):
+def test_redetection_adds_nothing_and_fixed_problem_is_closed(repository, template, monkeypatch):
+    # O relógio de negócio anda: em minutos, outra entrega pode vencer e ser detectada com razão.
+    with repository.session() as session:
+        now = business_now(session)
+    monkeypatch.setattr(incidents, "business_now", lambda _: now)
+    incidents.detect(repository)
     with repository.session() as session:
         before = session.scalar(select(func.sum(Incident.occurrences)))
         opened = session.scalar(select(func.count()).select_from(ExceptionRow))
