@@ -1,0 +1,41 @@
+{
+  "generated_at": "2026-12-29T19:54:54+00:00",
+  "commit": "4054999bce460eb42c56d04afa4d2846176907f6",
+  "qualityfabric_commit": "9661c5ff787b89bbe8dff056a1a093b0d86a93ee",
+  "load_included": true,
+  "result": {
+    "tests": 229,
+    "passed": 229,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0,
+    "duration_seconds": 218.236,
+    "coverage_pct": 91.31,
+    "p95_ms": 24.39,
+    "http_error_rate_pct": 0.0,
+    "performance_pass": true,
+    "status": "passed",
+    "gate_status": "passed",
+    "gate_reasons": [],
+    "id": "3815cf75-914c-4632-8b73-7d91f3510775",
+    "project": "sap-flowguard",
+    "build_id": "4054999bce460eb42c56d04afa4d2846176907f6",
+    "branch": "feature/dealerops-backend-hardening",
+    "environment": "github-actions",
+    "recorded_at": "2026-12-29T19:54:54+00:00",
+    "origin": "real",
+    "sources": [
+      "junit-e2e.xml",
+      "junit-limit.xml",
+      "junit-ops.xml",
+      "junit-rls.xml",
+      "junit-run.xml",
+      "junit-sqs.xml",
+      "junit-unit.xml",
+      "junit-web.xml",
+      "junit-write.xml",
+      "coverage.xml",
+      "k6-summary.json"
+    ]
+  }
+}

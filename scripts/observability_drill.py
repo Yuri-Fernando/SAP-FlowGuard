@@ -29,8 +29,17 @@ TARGET = Path(__file__).parents[1] / "docs" / "evidence" / "observability_drill.
 class Watch:
     """O que chegou ao receptor. Consultar o Prometheus só provaria que a regra disparou."""
 
-    def __init__(self, sink: str) -> None:
+    def __init__(self, sink: str, prometheus: str) -> None:
         self.sink = httpx.Client(base_url=sink, timeout=10)
+        self.prometheus = httpx.Client(base_url=prometheus, timeout=10)
+
+    def quiet(self, name: str) -> bool:
+        """Nem disparando nem a caminho. O Alertmanager não reenvia um alerta que já está ativo."""
+        active = self.prometheus.get("/api/v1/alerts").json()["data"]["alerts"]
+        if any(a["labels"]["alertname"] == name for a in active):
+            return False
+        seen = [r["status"] for r in self.sink.get("/alerts").json() if r["alertname"] == name]
+        return not seen or seen[-1] == "resolved"
 
     def seen(self, name: str, status: str, after: datetime) -> bool:
         return any(
@@ -44,6 +53,8 @@ class Watch:
 def alert(
     watch: Watch, name: str, cause: str, alertname: str, *, break_it: Callable, fix_it: Callable
 ) -> dict:
+    before = Drill(name)
+    before.until(f"{alertname} sem disparo anterior ativo", lambda: watch.quiet(alertname), 180)
     drill, started = Drill(name), datetime.now(timezone.utc)
     try:
         break_it()
@@ -86,7 +97,8 @@ def one_trace(stack: Stack, jaeger: str) -> dict:
             f"{names[s['processID']]}: {s['operationName']}" for s in data["spans"]
         )
         found["tags"] = {t["key"] for s in data["spans"] for t in s["tags"]}
-        return any("SAP POST" in s for s in found["spans"])
+        # API e worker exportam em lotes separados: o do worker pode chegar primeiro.
+        return any("SAP POST" in s for s in found["spans"]) and "flowguard-api" in names.values()
 
     drill.until("Trace completo no Jaeger", complete, limit=60)
     services = {s.split(":")[0] for s in found["spans"]}
@@ -105,10 +117,11 @@ def main() -> None:
     parser.add_argument("--api", default="http://127.0.0.1:8000")
     parser.add_argument("--sap", default="http://127.0.0.1:8080")
     parser.add_argument("--sink", default="http://127.0.0.1:9095")
+    parser.add_argument("--prometheus", default="http://127.0.0.1:9090")
     parser.add_argument("--jaeger", default="http://127.0.0.1:16686")
     arguments = parser.parse_args()
     stack = Stack(arguments.project, arguments.api, arguments.sap)
-    watch = Watch(arguments.sink)
+    watch = Watch(arguments.sink, arguments.prometheus)
 
     def sap_down() -> None:
         fault = {"status": 503, "count": 10_000}

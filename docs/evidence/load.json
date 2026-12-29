@@ -1,32 +1,32 @@
 {
-  "generated_at": "2026-12-28T20:02:57.688Z",
-  "commit": "2ac1aa68e744b332fc5681cc012d637f067aa44e",
-  "environment": "docker compose local, SAP simulado, dados sintéticos",
+  "generated_at": "2026-12-29T19:54:54.463Z",
+  "commit": "4054999bce460eb42c56d04afa4d2846176907f6",
+  "environment": "GitHub Actions (runner compartilhado), docker compose, SAP simulado, dados sintéticos",
   "status": "PASS",
   "failed_thresholds": [],
-  "requests": 1565,
-  "requests_per_second": 39.1,
+  "requests": 1566,
+  "requests_per_second": 39,
   "dropped_iterations": 0,
   "scenarios": [
     {
       "name": "list",
-      "median_ms": 8.9,
-      "p95_ms": 19.3,
-      "max_ms": 104,
+      "median_ms": 7.6,
+      "p95_ms": 13,
+      "max_ms": 90.6,
       "failed_rate": 0
     },
     {
       "name": "overview",
-      "median_ms": 27.8,
-      "p95_ms": 33.3,
-      "max_ms": 95.2,
+      "median_ms": 20.2,
+      "p95_ms": 24.6,
+      "max_ms": 26.2,
       "failed_rate": null
     },
     {
       "name": "write",
-      "median_ms": 59.5,
-      "p95_ms": 95.3,
-      "max_ms": 163.1,
+      "median_ms": 22.4,
+      "p95_ms": 29.1,
+      "max_ms": 92.3,
       "failed_rate": 0
     }
   ]

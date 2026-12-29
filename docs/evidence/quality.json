@@ -1,25 +1,25 @@
 {
   "status": "PASS",
-  "generated_at": "2026-12-28T20:02:09+00:00",
-  "commit": "2ac1aa68e744b332fc5681cc012d637f067aa44e",
+  "generated_at": "2026-12-29T19:54:12+00:00",
+  "commit": "4054999bce460eb42c56d04afa4d2846176907f6",
   "uncommitted_changes": false,
   "coverage": {
-    "lines_percent": 90.4,
-    "branches_percent": 78.3,
+    "lines_percent": 91.3,
+    "branches_percent": 81.7,
     "scope": "src/flowguard e apps/api, testes Python",
     "security_modules": {
-      "security.py": 98.0,
-      "sanitize.py": 95.5,
-      "services.py": 93.3
+      "security.py": 100.0,
+      "sanitize.py": 100.0,
+      "services.py": 98.9
     }
   },
   "suites": [
     {
       "name": "Unidade",
       "status": "PASS",
-      "tests": 83,
+      "tests": 118,
       "failures": 0,
-      "seconds": 4.3,
+      "seconds": 10.6,
       "command": "python -m pytest tests/unit -q -p no:cacheprovider"
     },
     {
@@ -27,7 +27,7 @@
       "status": "PASS",
       "tests": 20,
       "failures": 0,
-      "seconds": 30.3,
+      "seconds": 35.3,
       "command": "python -m pytest tests/integration/test_writeback.py -q -p no:cacheprovider"
     },
     {
@@ -35,7 +35,7 @@
       "status": "PASS",
       "tests": 4,
       "failures": 0,
-      "seconds": 18.6,
+      "seconds": 25.5,
       "command": "python -m pytest tests/integration/test_sqs.py -q -p no:cacheprovider"
     },
     {
@@ -43,8 +43,32 @@
       "status": "PASS",
       "tests": 50,
       "failures": 0,
-      "seconds": 52.4,
+      "seconds": 47.1,
       "command": "python -m pytest tests/integration/test_dealerops.py -q -p no:cacheprovider"
+    },
+    {
+      "name": "Banco fora, retenção e trace",
+      "status": "PASS",
+      "tests": 11,
+      "failures": 0,
+      "seconds": 29.5,
+      "command": "python -m pytest tests/integration/test_operations.py -q -p no:cacheprovider"
+    },
+    {
+      "name": "Isolamento por RLS (PostgreSQL)",
+      "status": "PASS",
+      "tests": 7,
+      "failures": 0,
+      "seconds": 27.7,
+      "command": "python -m pytest tests/integration/test_isolation.py -q -p no:cacheprovider"
+    },
+    {
+      "name": "Limite compartilhado (Redis)",
+      "status": "PASS",
+      "tests": 5,
+      "failures": 0,
+      "seconds": 22.7,
+      "command": "python -m pytest tests/integration/test_rate_limit.py -q -p no:cacheprovider"
     },
     {
       "name": "Portal, unidade",
@@ -59,7 +83,7 @@
       "status": "PASS",
       "tests": 9,
       "failures": 0,
-      "seconds": 15.8,
+      "seconds": 19.7,
       "command": "npx playwright test portal"
     }
   ]
