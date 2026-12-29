@@ -148,7 +148,8 @@ def install(app: FastAPI) -> None:
         app.state.metrics.latency.labels(request.method, route).observe(elapsed)
         response.headers["x-request-id"] = request.state.request_id
         response.headers["x-correlation-id"] = request.state.correlation_id
-        response.headers["traceparent"] = trace
+        if trace:
+            response.headers["traceparent"] = trace
         response.headers["x-content-type-options"] = "nosniff"
         response.headers.setdefault("cache-control", "no-store")
         return response

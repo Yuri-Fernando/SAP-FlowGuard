@@ -87,7 +87,7 @@ class ReadOnlyTools:
         return {"calls": total, "failed": bad}
 
     def count_exceptions(self, incident: Incident, rule_id: str) -> int:
-        return self._session.scalar(
+        return self._session.execute(
             select(func.count())
             .select_from(ExceptionRow)
             .where(
@@ -95,7 +95,7 @@ class ReadOnlyTools:
                 ExceptionRow.rule_id == rule_id,
                 ExceptionRow.status == "OPEN",
             )
-        )
+        ).scalar_one()
 
     def search_known_errors(self, query: str) -> list[str]:
         """Causas já registradas em incidentes resolvidos da mesma origem."""

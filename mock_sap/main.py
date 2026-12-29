@@ -10,7 +10,7 @@ from mock_sap.data import SCENARIOS, load_scenario
 
 app = FastAPI(
     title="SAP FlowGuard Mock S/4HANA",
-    version="0.2.0",
+    version="0.3.0",
     description="OData-like SAP simulator for safe, reproducible FI/SD/MM demonstrations.",
 )
 app.state.scenario = os.getenv("DEMO_SCENARIO", "billing_without_fi")

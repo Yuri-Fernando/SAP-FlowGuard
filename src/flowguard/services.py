@@ -5,6 +5,8 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
+from sqlalchemy.orm import Session
+
 from flowguard import sanitize
 from flowguard.config import Settings
 from flowguard.domain.models import Approval, ApprovalDecision, ApprovalState, MonitorResult
@@ -55,10 +57,10 @@ class MonitorService:
             exceptions = self.rules.o2c(orders, billings, correlation_id)
             count = len(orders) + len(billings)
         elif workflow == "p2p":
-            orders = await self.provider.list_purchase_orders()
+            purchases = await self.provider.list_purchase_orders()
             invoices = await self.provider.list_supplier_invoices()
-            exceptions = self.rules.p2p(orders, invoices, correlation_id)
-            count = len(orders) + len(invoices)
+            exceptions = self.rules.p2p(purchases, invoices, correlation_id)
+            count = len(purchases) + len(invoices)
         elif workflow == "fi":
             entries = await self.provider.list_journal_entries()
             exceptions = self.rules.fi(entries, correlation_id)
@@ -131,7 +133,7 @@ class Command:
         return rule
 
 
-def _command(repository: Repository, **fields) -> Command:
+def _command(repository: Repository, **fields: Any) -> Command:
     """Monta o comando com o tenant da exceção gravada, nunca com um informado pelo cliente."""
     found = repository.get_exception(fields["exception_id"])
     if not found:
@@ -148,7 +150,7 @@ class ApprovalService:
         self.repository = repository
         self.settings = settings
 
-    def request(self, principal: Principal, correlation_id: UUID | str, **fields) -> Approval:
+    def request(self, principal: Principal, correlation_id: UUID | str, **fields: Any) -> Approval:
         command = _command(self.repository, **fields)
         principal.require("approval:request", command.dealer_id)
         command.validate()
@@ -373,8 +375,8 @@ class WritebackService:
             )  # fmt: skip
 
     def _audit(
-        self, command: Command, event: str, principal: Principal, correlation_id, session=None,
-        **detail,
+        self, command: Command, event: str, principal: Principal, correlation_id: UUID | str,
+        session: Session | None = None, **detail: Any,
     ) -> None:  # fmt: skip
         self.repository.audit(
             correlation_id, event, principal.subject,

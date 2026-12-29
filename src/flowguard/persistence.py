@@ -6,10 +6,10 @@ import hashlib
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
-from sqlalchemy import create_engine, event, func, select, text, update
+from sqlalchemy import CursorResult, Result, create_engine, event, func, select, text, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
@@ -38,6 +38,11 @@ log = logging.getLogger("flowguard")
 def utc(value: datetime) -> datetime:
     """SQLite devolve datas sem fuso; tudo que gravamos é UTC."""
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+def affected(result: Result[Any]) -> int:
+    """Linhas alteradas por um UPDATE ou DELETE."""
+    return cast(CursorResult[Any], result).rowcount
 
 
 def connection_lost(error: DBAPIError) -> bool:
@@ -169,7 +174,7 @@ class Repository:
 
     def move_approval(self, session: Session, approval: Approval, expected: ApprovalState) -> None:
         """Compare-and-set: duas decisões simultâneas não vencem ao mesmo tempo."""
-        changed = session.execute(
+        result = session.execute(
             update(ApprovalRow)
             .where(
                 ApprovalRow.approval_id == str(approval.approval_id),
@@ -180,8 +185,8 @@ class Repository:
                 payload=approval.model_dump(mode="json"),
                 updated_at=datetime.now(UTC),
             )
-        ).rowcount
-        if changed != 1:
+        )
+        if affected(result) != 1:
             raise Conflict(f"Approval is no longer {expected.value}")
 
     def get_approval(self, approval_id: UUID) -> Approval | None:

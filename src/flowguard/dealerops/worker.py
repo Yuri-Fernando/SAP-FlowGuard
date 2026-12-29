@@ -30,7 +30,7 @@ from flowguard.config import Settings, get_settings
 from flowguard.dealerops import incidents
 from flowguard.dealerops.clock import business_now
 from flowguard.errors import Conflict, NotFound
-from flowguard.persistence import Repository
+from flowguard.persistence import Repository, affected
 from flowguard.providers.base import (
     SapCircuitOpenError,
     SapOutcomeUnknownError,
@@ -279,14 +279,12 @@ class Worker:
         """Só o dono do lease fecha o job: um worker atrasado não sobrescreve o que o substituiu."""
         if values["status"] in ("SUCCEEDED", "DEAD"):
             values["finished_at"] = datetime.now(UTC)
-        return (
-            session.execute(
-                update(IntegrationJob)
-                .where(IntegrationJob.id == job.id, IntegrationJob.lease_token == job.token)
-                .values(lease_token=None, lease_until=None, **values)
-            ).rowcount
-            == 1
+        closed = session.execute(
+            update(IntegrationJob)
+            .where(IntegrationJob.id == job.id, IntegrationJob.lease_token == job.token)
+            .values(lease_token=None, lease_until=None, **values)
         )
+        return affected(closed) == 1
 
     def redrive(self, principal: Principal, job_id: str, reason: str, correlation: str) -> dict:
         """Tira o job da DLQ. Volta como UNKNOWN: consulta o SAP antes de reenviar."""

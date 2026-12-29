@@ -17,6 +17,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 from uuid import UUID, uuid5
 
 from sqlalchemy import delete, func, insert, select, text
@@ -42,7 +43,7 @@ FAMILIES = ["Trator", "Colheitadeira", "Pulverizador", "Plantadeira", "Carregade
 PART_KINDS = ["Filtro", "Correia", "Rolamento", "Sensor", "Bomba", "Vedação", "Lâmina", "Válvula"]
 
 # Personas da demo: (subject, nome, [(código da concessionária ou None = todas, papel)])
-PERSONAS = [
+PERSONAS: list[tuple[str, str, list[tuple[str | None, str]]]] = [
     ("operador.d001", "Operação D001", [("D001", "OPERATOR")]),
     ("gerencia.d001", "Gerência D001", [("D001", "REVIEWER")]),
     ("operador.d002", "Operação D002", [("D002", "OPERATOR")]),
@@ -74,7 +75,7 @@ class Generator:
     def __init__(self, seed: int = SEED, orders: int = ORDERS) -> None:
         self.seed, self.order_count = seed, orders
         self.rng = random.Random(seed)
-        self.rows: dict[type, list[dict]] = defaultdict(list)
+        self.rows: dict[type[t.Base], list[dict[str, Any]]] = defaultdict(list)
         self.truth: dict[str, dict] = {}
 
     def build(self) -> Generator:
@@ -103,10 +104,10 @@ class Generator:
             self.rows[t.User].append(
                 {"id": user, "subject": subject, "display_name": name, "active": True}
             )
-            for code, role in roles:
+            for scope, role in roles:
                 self.rows[t.UserRole].append(
-                    {"id": uid("role", subject, code, role), "user_id": user, "role": role,
-                     "dealer_id": uid("dealer", code) if code else None}
+                    {"id": uid("role", subject, scope, role), "user_id": user, "role": role,
+                     "dealer_id": uid("dealer", scope) if scope else None}
                 )  # fmt: skip
         for n in range(CUSTOMERS):
             dealer = self.rows[t.Dealer][n % DEALERS]["id"]

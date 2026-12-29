@@ -6,12 +6,14 @@ Qualquer outra exceção vira "internal-error" sem detalhe (ver ``apps/api/probl
 
 from __future__ import annotations
 
+from typing import Any
+
 
 class FlowGuardError(Exception):
     status = 400
     code = "bad-request"
 
-    def __init__(self, message: str, **extra) -> None:
+    def __init__(self, message: str, **extra: Any) -> None:
         super().__init__(message)
         self.message = message
         self.extra = extra

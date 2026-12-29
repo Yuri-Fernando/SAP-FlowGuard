@@ -19,7 +19,7 @@ from flowguard import sanitize, telemetry
 from flowguard.config import Settings
 from flowguard.dealerops.clock import business_now
 from flowguard.errors import Conflict, Invalid, InvalidTransition, NotFound
-from flowguard.persistence import Replay, Repository
+from flowguard.persistence import Replay, Repository, affected
 from flowguard.security import Principal
 from flowguard.tables import (
     Customer,
@@ -338,7 +338,7 @@ class OrderService:
             )  # fmt: skip
             .execution_options(synchronize_session=False)
         )
-        return session.execute(statement).rowcount == 1
+        return affected(session.execute(statement)) == 1
 
     def _reserve(self, session: Session, order: Order) -> int:
         """Reserva tudo ou nada. Devolve quantos itens faltaram."""

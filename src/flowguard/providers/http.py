@@ -181,7 +181,9 @@ class ODataHttpClient:
     ) -> httpx.Response:
         """Uma tentativa, um span. O SAP recebe o ``traceparent`` para cruzar com o log dele."""
         with telemetry.span(f"SAP {label}", SpanKind.CLIENT, attempt=attempt) as span:
-            headers = {**(kwargs.pop("headers", None) or {}), "traceparent": telemetry.current()}
+            headers = {**(kwargs.pop("headers", None) or {})}
+            if trace := telemetry.current():
+                headers["traceparent"] = trace
             response = await self.client.request(method, url, headers=headers, **kwargs)
             span.set_attribute("http.response.status_code", response.status_code)
             return response

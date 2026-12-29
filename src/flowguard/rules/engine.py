@@ -75,8 +75,8 @@ class RulesEngine:
                         exception_type="BILLING_WITHOUT_FI",
                     )
                 )
-            order = orders.get(billing.sales_order_id or "")
-            if not order and billing.sales_order_id:
+            sold = orders.get(billing.sales_order_id or "")
+            if not sold and billing.sales_order_id:
                 exceptions.append(
                     self._exception(
                         "CROSS004",
@@ -91,8 +91,8 @@ class RulesEngine:
                         {"missing_sales_order_id": billing.sales_order_id},
                     )
                 )
-            elif order:
-                if order.currency != billing.currency:
+            elif sold:
+                if sold.currency != billing.currency:
                     exceptions.append(
                         self._exception(
                             "SD005",
@@ -105,12 +105,12 @@ class RulesEngine:
                             "Review currency mismatch",
                             correlation_id,
                             {
-                                "order_currency": order.currency,
+                                "order_currency": sold.currency,
                                 "billing_currency": billing.currency,
                             },
                         )
                     )
-                if order.amount and billing.amount != order.amount:
+                if sold.amount and billing.amount != sold.amount:
                     exceptions.append(
                         self._exception(
                             "SD004",
@@ -118,12 +118,12 @@ class RulesEngine:
                             "O2C",
                             billing.document_id,
                             Severity.HIGH,
-                            abs(billing.amount - order.amount),
+                            abs(billing.amount - sold.amount),
                             billing.currency,
                             "Review billing value variance",
                             correlation_id,
                             {
-                                "order_amount": str(order.amount),
+                                "order_amount": str(sold.amount),
                                 "billing_amount": str(billing.amount),
                             },
                         )

@@ -14,13 +14,14 @@ from __future__ import annotations
 import argparse
 import logging
 from datetime import datetime, timedelta, timezone
+from typing import Any
 from uuid import uuid4
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from flowguard.dealerops.clock import business_now
-from flowguard.persistence import Repository
+from flowguard.persistence import Repository, affected
 from flowguard.tables import CommandRow, IntegrationJob, OutboxEvent, UpstreamCall
 
 # O job é a memória que impede processar o mesmo evento duas vezes, e o SQS guarda uma mensagem por
@@ -32,7 +33,7 @@ BATCH = 1000
 log = logging.getLogger("flowguard.retention")
 
 
-def _expired(session: Session, days: int) -> dict:
+def _expired(session: Session, days: int) -> dict[str, tuple[Any, Any, list[Any]]]:
     limit = datetime.now(timezone.utc) - timedelta(days=days)
     calls = business_now(session) - timedelta(days=max(days, UPSTREAM_MINIMUM_DAYS))
     return {
@@ -77,11 +78,13 @@ def purge(repository: Repository, days: int, *, apply: bool = False) -> dict[str
             with repository.session() as session, session.begin():
                 chosen = select(column).where(*where).limit(BATCH)
                 # Repete a condição: a chave de idempotência só é única junto com a concessionária.
-                deleted = session.execute(
-                    delete(table)
-                    .where(column.in_(chosen), *where)
-                    .execution_options(synchronize_session=False)
-                ).rowcount
+                deleted = affected(
+                    session.execute(
+                        delete(table)
+                        .where(column.in_(chosen), *where)
+                        .execution_options(synchronize_session=False)
+                    )
+                )
             removed[name] += deleted
             if deleted < BATCH:
                 break

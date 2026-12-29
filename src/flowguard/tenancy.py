@@ -15,8 +15,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 
-from sqlalchemy import event, text
-from sqlalchemy.orm import Session
+from sqlalchemy import Connection, event, text
+from sqlalchemy.orm import Session, SessionTransaction
 
 ROLE = "flowguard_app"
 
@@ -54,7 +54,7 @@ class ScopedSession(Session):
 
 
 @event.listens_for(ScopedSession, "after_begin")
-def _apply(_session, transaction, connection) -> None:
+def _apply(_session: Session, transaction: SessionTransaction, connection: Connection) -> None:
     dealers = _current.get().dealers
     if dealers is None or transaction.nested or connection.dialect.name != "postgresql":
         return

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sap-flowguard"
-version = "0.2.0"
+version = "0.3.0"
 description = "FI/SD/MM automation, reconciliation and exception control tower"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -43,6 +43,30 @@ dev = [
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+# Verificação progressiva: tudo passa pelo mypy, e os módulos que decidem dinheiro, acesso e
+# isolamento não aceitam função sem anotação. Ao anotar outro módulo, acrescente-o à lista.
+[tool.mypy]
+python_version = "3.10"
+mypy_path = "src"
+files = ["src/flowguard", "apps/api"]
+plugins = ["pydantic.mypy"]
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+
+[[tool.mypy.overrides]]
+module = [
+  "flowguard.security", "flowguard.sanitize", "flowguard.services", "flowguard.tenancy",
+  "flowguard.ratelimit", "flowguard.telemetry", "flowguard.errors",
+  "flowguard.dealerops.retention",
+]
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+
+[[tool.mypy.overrides]]
+module = ["boto3.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 pythonpath = ["src", ".", "tests"]
