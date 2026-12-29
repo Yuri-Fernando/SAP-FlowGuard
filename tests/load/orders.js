@@ -84,5 +84,7 @@ export function handleSummary(data) {
     })),
   };
   const body = `${JSON.stringify(report, null, 2)}\n`;
-  return { stdout: body, "docs/evidence/load.json": body };
+  // O resumo cru, no formato nativo do k6, é o que o QualityFabric importa.
+  const raw = JSON.stringify({ commit: report.commit, metrics: data.metrics });
+  return { stdout: body, "docs/evidence/load.json": body, "artifacts/k6-summary.json": raw };
 }

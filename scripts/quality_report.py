@@ -4,10 +4,14 @@
         python scripts/quality_report.py
 
 Suíte cujo pré-requisito falta aparece como NOT_RUN e o resultado geral deixa de ser PASS.
+
+Também deixa em artifacts/quality (fora do git) os JUnit, a cobertura em XML e um manifesto com o
+commit e o SHA-256 de cada arquivo. É o que ``scripts/quality_hub.py`` entrega ao QualityFabric.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -24,6 +28,7 @@ ROOT = Path(__file__).parents[1]
 WEB = ROOT / "apps" / "dealer-web"
 PORTAL = ["npx", "playwright", "test", "portal"]
 TARGET = ROOT / "docs" / "evidence" / "quality.json"
+ARTIFACTS = ROOT / "artifacts" / "quality"
 
 
 @dataclass
@@ -92,6 +97,28 @@ def git(*arguments: str) -> str:
     ).stdout.strip()
 
 
+def collect(reports: dict[str, Path]) -> None:
+    """Refaz a pasta do zero: um arquivo de execução anterior não pode passar por atual."""
+    shutil.rmtree(ARTIFACTS, ignore_errors=True)
+    ARTIFACTS.mkdir(parents=True)
+    for name, source in reports.items():
+        if source.exists():
+            shutil.copyfile(source, ARTIFACTS / name)
+
+
+def write_manifest(result: dict) -> None:
+    manifest = {
+        "schema": "flowguard.quality/1",
+        "project": "sap-flowguard",
+        **{key: result[key] for key in ("commit", "uncommitted_changes", "generated_at", "status")},
+        "files": {
+            path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in sorted(ARTIFACTS.glob("*.xml"))
+        },
+    }
+    (ARTIFACTS / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", "utf-8")
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory() as folder:
         work = Path(folder)
@@ -113,6 +140,12 @@ def main() -> None:
             pytest("Escrita protegida (PostgreSQL)", f"{tests}/test_writeback.py", "write", db),
             pytest("Consumidor SQS (PostgreSQL)", f"{tests}/test_sqs.py", "sqs", db),
             pytest("DealerOps (PostgreSQL)", f"{tests}/test_dealerops.py", "ops", db),
+            pytest("Banco fora, retenção e trace", f"{tests}/test_operations.py", "run", db),
+            pytest("Isolamento por RLS (PostgreSQL)", f"{tests}/test_isolation.py", "rls", db),
+            pytest(
+                "Limite compartilhado (Redis)", f"{tests}/test_rate_limit.py", "limit",
+                "TEST_REDIS_URL",
+            ),
             Suite("Portal, unidade", vitest, WEB, work / "web.xml"),
             Suite("Portal, ponta a ponta", PORTAL, WEB, e2e, "PORTAL_URL"),
         ]  # fmt: skip
@@ -122,7 +155,12 @@ def main() -> None:
         data = [str(path) for path in work.glob(".coverage.*")]
         env = {**os.environ, "COVERAGE_FILE": str(work / ".coverage")}
         report = work / "coverage.json"
-        for arguments in (["combine", *data], ["json", "-q", "-o", str(report)]):
+        cobertura = work / "coverage.xml"
+        for arguments in (
+            ["combine", *data],
+            ["json", "-q", "-o", str(report)],
+            ["xml", "-q", "-o", str(cobertura)],
+        ):
             tool = [sys.executable, "-m", "coverage", *arguments]
             subprocess.run(tool, cwd=ROOT, env=env, check=True, stdout=subprocess.DEVNULL)
         coverage = json.loads(report.read_text())
@@ -131,6 +169,13 @@ def main() -> None:
             Path(name.replace("\\", "/")).name: found["summary"]
             for name, found in coverage["files"].items()
         }  # noqa: E501
+        names = ("unit", "write", "sqs", "ops", "run", "rls", "limit", "web", "e2e")
+        reports = {
+            f"junit-{name}.xml": suite.junit
+            for name, suite in zip(names, suites, strict=True)
+            if suite.process  # o JUnit de uma suíte que não rodou agora é de outra execução
+        }
+        collect({**reports, "coverage.xml": cobertura})
 
     states = {row["status"] for row in rows}
     result = {
@@ -157,6 +202,7 @@ def main() -> None:
     TARGET.parent.mkdir(parents=True, exist_ok=True)
     body = json.dumps(result, indent=2, ensure_ascii=False) + "\n"
     TARGET.write_text(body, encoding="utf-8", newline="\n")
+    write_manifest(result)
     print(body)
     if result["status"] == "FAIL":
         raise SystemExit(1)
