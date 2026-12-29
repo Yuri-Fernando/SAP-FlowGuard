@@ -117,6 +117,8 @@ test("API fora do ar: sem dados mostra erro; com dados, avisa que estão velhos"
   await expect(page.locator(".tile").first()).toBeVisible();
   await page.getByRole("link", { name: "Executivo" }).click();
   await expect(page.locator(".state.error").first()).toContainText("A API não respondeu");
+  // Sem buscas pendentes: uma que terminasse agora recuperaria a tela e tiraria o botão do lugar.
+  await page.waitForLoadState("networkidle");
   await page.unroute("**/api/v1/**");
   await page.getByRole("button", { name: "Tentar de novo" }).first().click();
   await expect(page.locator(".bars").first()).toBeVisible();

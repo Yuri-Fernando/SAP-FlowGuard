@@ -93,7 +93,7 @@ jobs:
           fi
           mkdir -p /tmp/contract && git show "$BASE:$file" > /tmp/contract/base.json
           cp "$file" /tmp/contract/new.json
-          docker run --rm -v /tmp/contract:/c:ro tufin/oasdiff:v1.11.7 \
+          docker run --rm -v /tmp/contract:/c:ro tufin/oasdiff:v1.46.0 \
             breaking /c/base.json /c/new.json --fail-on ERR
 
   image:

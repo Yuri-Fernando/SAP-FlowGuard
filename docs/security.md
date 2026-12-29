@@ -45,7 +45,7 @@ Nem o ADMIN decide a aprovação que ele mesmo pediu.
 - O RLS protege contra erro de programação, não contra quem tem a senha do banco. Worker, carga e migrações não passam por ele.
 - A cadeia de auditoria detecta alteração, mas quem administra o banco pode reescrevê-la inteira. Retenção protegida exige um destino externo.
 - `/metrics` não pede token. Os rótulos não trazem concessionária nem usuário, mas a rota deve ficar numa rede interna.
-- O provedor OIDC externo não foi testado com um serviço real.
+- O provedor OIDC externo não foi testado com um serviço real. Quando ele troca de chave, um token assinado com a nova pode ser recusado por até 30 s: é o intervalo mínimo entre buscas, que impede token inventado de gerar uma chamada por requisição.
 - Não há TLS na stack local. Coloque um proxy na frente antes de expor.
 
 ## Antes de usar com um SAP real

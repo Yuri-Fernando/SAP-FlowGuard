@@ -91,6 +91,8 @@ def test_external_identity_provider_and_key_rotation(identity_provider):
     verifier = TokenVerifier(audience="fg", issuer="https://idp.test/", jwks_url=url)
     assert verifier.subject(token(keys["first"], "first")) == "ana"
     keys["second"] = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    # Desde a 2.15, o PyJWT espera 30 s entre buscas: token inventado não vira enxurrada de chamadas.
+    verifier._jwks.cooldown_duration = 0
     assert verifier.subject(token(keys["second"], "second")) == "ana"  # busca as chaves de novo
     stranger = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     for bad in (token(stranger, "first"), token(stranger, "nobody")):
