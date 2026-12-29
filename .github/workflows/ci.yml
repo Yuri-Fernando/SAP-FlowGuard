@@ -22,8 +22,13 @@ jobs:
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-retries 20
     env:
       TEST_DATABASE_URL: postgresql+psycopg://postgres:test@127.0.0.1:5432/postgres
+      TEST_REDIS_URL: redis://127.0.0.1:6379/0
       # Sem banco, os testes de integração falham em vez de serem pulados.
       REQUIRE_POSTGRES: "1"
     steps:
@@ -34,6 +39,7 @@ jobs:
           cache: pip
       - run: python -m pip install -e ".[dev]"
       - run: python -m ruff check .
+      - run: python -m mypy
       - run: >-
           python -m pytest --cov=src/flowguard --cov=apps/api --cov-branch
           --cov-report=term --cov-fail-under=80
@@ -59,14 +65,75 @@ jobs:
       - run: npm run build
       - run: npm audit --audit-level=high
 
+  secrets:
+    # Todo o histórico: segredo removido num commit posterior continua exposto.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: >-
+          docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1
+          git /repo --redact --no-banner --exit-code 1
+
+  contract:
+    # Quem já usa a API não pode quebrar com uma mudança daqui.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Compara o OpenAPI com o da base
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          file=docs/openapi/flowguard-v1.json
+          if ! git cat-file -e "$BASE:$file" 2>/dev/null; then
+            echo "Sem contrato anterior para comparar."; exit 0
+          fi
+          mkdir -p /tmp/contract && git show "$BASE:$file" > /tmp/contract/base.json
+          cp "$file" /tmp/contract/new.json
+          docker run --rm -v /tmp/contract:/c:ro tufin/oasdiff:v1.11.7 \
+            breaking /c/base.json /c/new.json --fail-on ERR
+
+  image:
+    # Inventário (SBOM) e vulnerabilidades corrigíveis da imagem que o README manda subir.
+    runs-on: ubuntu-latest
+    env:
+      TRIVY: aquasec/trivy:0.75.0
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t sap-flowguard:ci .
+      - run: >-
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/out" $TRIVY
+          image --quiet --format cyclonedx --output /out/sbom.cdx.json sap-flowguard:ci
+      - run: >-
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock $TRIVY
+          image --quiet --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1
+          sap-flowguard:ci
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: sbom.cdx.json
+
   stack:
-    # A mesma stack do README: portal no navegador e três ensaios de falha.
+    # A mesma stack do README: portal no navegador, ensaios de falha e alertas entregues.
     runs-on: ubuntu-latest
     env:
       WORKER_LEASE_SECONDS: "10"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
     steps:
       - uses: actions/checkout@v4
-      - run: docker compose up --build -d --wait --wait-timeout 300 flowguard-api worker
+      - name: Regras de alerta
+        run: |
+          docker run --rm -v "$PWD/observability:/o:ro" --entrypoint promtool \
+            prom/prometheus:v3.5.5 test rules /o/alerts_test.yml
+          docker run --rm -v "$PWD/observability:/o:ro" --entrypoint amtool \
+            prom/alertmanager:v0.35.1 check-config /o/alertmanager.yml
+      - run: >-
+          docker compose --profile observability up --build -d --wait --wait-timeout 300
+          flowguard-api worker otel-collector jaeger prometheus alertmanager alert-sink grafana
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
@@ -75,8 +142,9 @@ jobs:
       - run: npm ci && npx playwright install --with-deps chromium && npm run e2e
         working-directory: apps/dealer-web
       - run: pip install httpx && python scripts/failure_drills.py
+      - run: python scripts/observability_drill.py
       - if: failure()
-        run: docker compose logs --tail 200
+        run: docker compose --profile observability logs --tail 200
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -85,6 +153,7 @@ jobs:
             apps/dealer-web/test-results
             apps/dealer-web/playwright-report
             docs/evidence/failure_drills.json
+            docs/evidence/observability_drill.json
 
   terraform:
     # Sem credencial e sem apply: formato, validação e plano com provedor simulado.
