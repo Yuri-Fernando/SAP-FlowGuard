@@ -74,7 +74,7 @@ class ReadOnlyTools:
             )
             .group_by(IntegrationJob.last_error_code)
         ).all()
-        return {code: count for code, count in rows}
+        return {code: count for code, count in rows if code}
 
     def get_slo_window(self, incident: Incident, minutes: int = 30) -> dict[str, int]:
         failed = UpstreamCall.status_code.is_(None) | (UpstreamCall.status_code >= 500)

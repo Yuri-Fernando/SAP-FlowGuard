@@ -220,6 +220,7 @@ jobs:
             docs/evidence/quality.json
             docs/evidence/load.json
             docs/evidence/quality_hub.json
+            artifacts/quality
 
   terraform:
     # Sem credencial e sem apply: formato, validação e plano com provedor simulado.

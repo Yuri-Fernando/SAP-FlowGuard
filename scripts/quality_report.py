@@ -78,6 +78,9 @@ class Suite:
         bad = sum(
             case.find("failure") is not None or case.find("error") is not None for case in cases
         )
+        for case in cases:
+            for found in (*case.iter("failure"), *case.iter("error")):
+                print(f"{self.name} · {case.get('name')}\n{(found.text or '')[-1500:]}")
         # Teste pulado não conta como executado. Suíte inteira pulada não rodou.
         ran = len(cases) - skipped
         status = "NOT_RUN" if not ran else "PASS" if code == 0 and not bad else "FAIL"
