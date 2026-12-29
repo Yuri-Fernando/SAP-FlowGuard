@@ -1,4 +1,5 @@
-from datetime import date, datetime
+import re
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -27,8 +28,11 @@ def _date(value: Any) -> date | None:
         return value
     text = str(value)
     if text.startswith("/Date("):
-        milliseconds = int(text.removeprefix("/Date(").split(")", 1)[0])
-        return datetime.fromtimestamp(milliseconds / 1000).date()
+        # Milissegundos desde 1970 em UTC. Converter para o fuso local mudaria o dia do documento.
+        found = re.match(r"/Date\((-?\d+)([+-]\d+)?\)/", text)
+        if found is None:
+            return None
+        return (datetime(1970, 1, 1) + timedelta(milliseconds=int(found[1]))).date()
     try:
         return date.fromisoformat(text[:10])
     except ValueError:
