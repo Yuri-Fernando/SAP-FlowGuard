@@ -27,8 +27,8 @@ from mock_sap.main import app as sap_app
 ADMIN_URL = os.getenv("TEST_DATABASE_URL", "")
 
 
-def _sql(statement: str) -> None:
-    engine = create_engine(ADMIN_URL, isolation_level="AUTOCOMMIT")
+def _sql(statement: str, url: str = "") -> None:
+    engine = create_engine(url or ADMIN_URL, isolation_level="AUTOCOMMIT")
     with engine.connect() as connection:
         connection.execute(text(statement))
     engine.dispose()
@@ -46,6 +46,8 @@ def template():
         pytest.skip("defina TEST_DATABASE_URL para rodar os testes com PostgreSQL")
     name = f"fg_template_{uuid4().hex[:8]}"
     _sql(f"CREATE DATABASE {name}")
+    # Como no Compose: tabelas num schema com o nome do usuário, achado pelo "$user".
+    _sql("CREATE SCHEMA AUTHORIZATION CURRENT_USER", _url(name))
     migrate.upgrade(_url(name))
     repository = Repository(_url(name))
     generator = seed(repository)
