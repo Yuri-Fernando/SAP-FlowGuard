@@ -34,6 +34,7 @@ BASE_DATA = {
             "TransactionCurrency": "BRL",
             "BillingDocumentDate": "2026-09-26",
             "BillingDocumentIsCancelled": False,
+            "CancelledBillingDocument": "",
         },
         {
             "BillingDocument": "9000000011",
@@ -44,6 +45,7 @@ BASE_DATA = {
             "TransactionCurrency": "BRL",
             "BillingDocumentDate": "2026-09-28",
             "BillingDocumentIsCancelled": False,
+            "CancelledBillingDocument": "",
         },
     ],
     "purchase_orders": [

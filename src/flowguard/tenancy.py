@@ -58,7 +58,12 @@ def _apply(_session: Session, transaction: SessionTransaction, connection: Conne
     dealers = _current.get().dealers
     if dealers is None or transaction.nested or connection.dialect.name != "postgresql":
         return
+    # O search_path padrão começa por "$user", que muda junto com o papel. Fixá-lo antes mantém as
+    # tabelas visíveis quando elas moram num schema com o nome do dono, como no Compose.
     connection.execute(
-        text("SELECT set_config('flowguard.scope', :scope, true), set_config('role', :role, true)"),
+        text(
+            "SELECT set_config('search_path', quote_ident(current_schema()), true), "
+            "set_config('flowguard.scope', :scope, true), set_config('role', :role, true)"
+        ),
         {"scope": dealers, "role": ROLE},
     )
